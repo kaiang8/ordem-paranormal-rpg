@@ -10,33 +10,135 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as FichaExemploRouteImport } from './routes/ficha-exemplo'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authenticated/campanhas'
+import { Route as AuthenticatedPersonagensRouteImport } from './routes/_authenticated/personagens'
+import { Route as AuthenticatedCampanhasIdRouteImport } from './routes/_authenticated/campanhas_.$id'
+import { Route as AuthenticatedPersonagensIdRouteImport } from './routes/_authenticated/personagens_.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FichaExemploRoute = FichaExemploRouteImport.update({
+  id: '/ficha-exemplo',
+  path: '/ficha-exemplo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedCampanhasRoute = AuthenticatedCampanhasRouteImport.update({
+  id: '/campanhas',
+  path: '/campanhas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPersonagensRoute =
+  AuthenticatedPersonagensRouteImport.update({
+    id: '/personagens',
+    path: '/personagens',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedCampanhasIdRoute =
+  AuthenticatedCampanhasIdRouteImport.update({
+    id: '/campanhas_/$id',
+    path: '/campanhas/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPersonagensIdRoute =
+  AuthenticatedPersonagensIdRouteImport.update({
+    id: '/personagens_/$id',
+    path: '/personagens/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/ficha-exemplo': typeof FichaExemploRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/campanhas': typeof AuthenticatedCampanhasRoute
+  '/personagens': typeof AuthenticatedPersonagensRoute
+  '/campanhas/$id': typeof AuthenticatedCampanhasIdRoute
+  '/personagens/$id': typeof AuthenticatedPersonagensIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/ficha-exemplo': typeof FichaExemploRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/campanhas': typeof AuthenticatedCampanhasRoute
+  '/personagens': typeof AuthenticatedPersonagensRoute
+  '/campanhas/$id': typeof AuthenticatedCampanhasIdRoute
+  '/personagens/$id': typeof AuthenticatedPersonagensIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/ficha-exemplo': typeof FichaExemploRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/_authenticated/campanhas': typeof AuthenticatedCampanhasRoute
+  '/_authenticated/personagens': typeof AuthenticatedPersonagensRoute
+  '/_authenticated/campanhas_/$id': typeof AuthenticatedCampanhasIdRoute
+  '/_authenticated/personagens_/$id': typeof AuthenticatedPersonagensIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/ficha-exemplo'
+    | '/reset-password'
+    | '/campanhas'
+    | '/personagens'
+    | '/campanhas/$id'
+    | '/personagens/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/ficha-exemplo'
+    | '/reset-password'
+    | '/campanhas'
+    | '/personagens'
+    | '/campanhas/$id'
+    | '/personagens/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/auth'
+    | '/ficha-exemplo'
+    | '/reset-password'
+    | '/_authenticated/campanhas'
+    | '/_authenticated/personagens'
+    | '/_authenticated/campanhas_/$id'
+    | '/_authenticated/personagens_/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuthRoute: typeof AuthRoute
+  FichaExemploRoute: typeof FichaExemploRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +150,88 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ficha-exemplo': {
+      id: '/ficha-exemplo'
+      path: '/ficha-exemplo'
+      fullPath: '/ficha-exemplo'
+      preLoaderRoute: typeof FichaExemploRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/campanhas': {
+      id: '/_authenticated/campanhas'
+      path: '/campanhas'
+      fullPath: '/campanhas'
+      preLoaderRoute: typeof AuthenticatedCampanhasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/personagens': {
+      id: '/_authenticated/personagens'
+      path: '/personagens'
+      fullPath: '/personagens'
+      preLoaderRoute: typeof AuthenticatedPersonagensRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/campanhas_/$id': {
+      id: '/_authenticated/campanhas_/$id'
+      path: '/campanhas/$id'
+      fullPath: '/campanhas/$id'
+      preLoaderRoute: typeof AuthenticatedCampanhasIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/personagens_/$id': {
+      id: '/_authenticated/personagens_/$id'
+      path: '/personagens/$id'
+      fullPath: '/personagens/$id'
+      preLoaderRoute: typeof AuthenticatedPersonagensIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedCampanhasRoute: typeof AuthenticatedCampanhasRoute
+  AuthenticatedPersonagensRoute: typeof AuthenticatedPersonagensRoute
+  AuthenticatedCampanhasIdRoute: typeof AuthenticatedCampanhasIdRoute
+  AuthenticatedPersonagensIdRoute: typeof AuthenticatedPersonagensIdRoute
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedCampanhasRoute: AuthenticatedCampanhasRoute,
+  AuthenticatedPersonagensRoute: AuthenticatedPersonagensRoute,
+  AuthenticatedCampanhasIdRoute: AuthenticatedCampanhasIdRoute,
+  AuthenticatedPersonagensIdRoute: AuthenticatedPersonagensIdRoute,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuthRoute: AuthRoute,
+  FichaExemploRoute: FichaExemploRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application rules
+- Keep game schemas and export format in `src/lib/game.ts`, server operations in `game.functions.ts`, and reusable views in `src/components/game`; this keeps route modules small and validation shared.
+- All private game operations use authenticated server functions and database RLS; campaign master permissions are campaign-scoped and cannot be granted through editable profiles.
+- Dice results are calculated with the dice-roller library in an authenticated server handler and inserted only after character ownership is verified; clients cannot forge or modify recorded outcomes.
+- Character JSON uses a private, versioned export format without storage credentials or portrait URLs, so exported files remain independent of signed access links.
+- Use private data-free realtime notifications for character sheets and RLS-filtered insert subscriptions for rolls; large sheet bodies never travel through realtime broadcasts.
