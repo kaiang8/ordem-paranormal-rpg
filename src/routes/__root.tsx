@@ -24,9 +24,7 @@ function NotFoundComponent() {
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Página não encontrada</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Esta página não existe ou foi movida.
-        </p>
+        <p className="mt-2 text-sm text-muted-foreground">Esta página não existe ou foi movida.</p>
         <div className="mt-6">
           <Link
             to="/"
@@ -87,16 +85,24 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Limiar — Arquivo paranormal" },
-      { name: "description", content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas." },
+      {
+        name: "description",
+        content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas.",
+      },
       { name: "author", content: "Limiar" },
       { property: "og:title", content: "Limiar — Arquivo paranormal" },
-      { property: "og:description", content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas." },
+      {
+        property: "og:description",
+        content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      
     ],
     links: [
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -130,7 +136,12 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <SessionProvider><Shell><Outlet /></Shell><Toaster richColors position="bottom-right" /></SessionProvider>
+      <SessionProvider>
+        <Shell>
+          <Outlet />
+        </Shell>
+        <Toaster richColors position="bottom-right" />
+      </SessionProvider>
     </QueryClientProvider>
   );
 }

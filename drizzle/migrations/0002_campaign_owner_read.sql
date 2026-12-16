@@ -1,0 +1,1 @@
+ALTER POLICY campaigns_read ON public.campaigns USING(owner_id=(select auth.uid()) OR id IN (SELECT public.my_campaigns()));
