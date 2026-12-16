@@ -35,3 +35,4 @@ use the editor.
 - Dice results are calculated with the dice-roller library in an authenticated server handler and inserted only after character ownership is verified; clients cannot forge or modify recorded outcomes.
 - Character JSON uses a private, versioned export format without storage credentials or portrait URLs, so exported files remain independent of signed access links.
 - Use private data-free realtime notifications for character sheets and RLS-filtered insert subscriptions for rolls; large sheet bodies never travel through realtime broadcasts.
+- Portrait reads must bind the file folder to its owner; campaign masters may read only matching portraits owned by characters in their campaigns, so editable portrait references cannot grant access to another user's files.
