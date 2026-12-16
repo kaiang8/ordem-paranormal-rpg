@@ -28,6 +28,8 @@ import {
   Sparkles,
   BookOpen,
   RotateCcw,
+  Calculator,
+  TimerReset,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { characterQuery, campaignsQuery, rollsQuery } from "@/lib/game.queries";
-import { saveCharacter, deleteCharacter, createRoll } from "@/lib/game.functions";
+import {
+  saveCharacter,
+  saveCharacterResources,
+  deleteCharacter,
+  createRoll,
+} from "@/lib/game.functions";
 import {
   attributes,
   attributeNames,
@@ -43,7 +50,11 @@ import {
   clampResource,
   exportCharacter,
   exampleCharacter,
+  applyAutomaticResources,
+  effectiveAttribute,
+  classOptions,
   type Character,
+  type Campaign,
   type Sheet,
   type Item,
   type GameRoll,
@@ -67,7 +78,7 @@ function CharacterSheet({
   example = false,
 }: {
   initial: Character;
-  campaigns: { id: string; name: string }[];
+  campaigns: Campaign[];
   example?: boolean;
 }) {
   const [ch, setCh] = useState(initial);
@@ -83,9 +94,16 @@ function CharacterSheet({
   const [exampleRolls, setExampleRolls] = useState<GameRoll[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [temporaryOpen, setTemporaryOpen] = useState(false);
   const { user } = useSession();
   const editable = example || user?.id === ch.owner_id;
+  const master =
+    !example &&
+    !!user &&
+    campaigns.some((campaign) => campaign.id === ch.campaign_id && campaign.owner_id === user.id);
+  const resourceEditable = editable || master;
   const save = useServerFn(saveCharacter);
+  const saveResources = useServerFn(saveCharacterResources);
   const remove = useServerFn(deleteCharacter);
   const roll = useServerFn(createRoll);
   const qc = useQueryClient();
@@ -102,17 +120,33 @@ function CharacterSheet({
     let failure: unknown = null;
     queue.current = queue.current.then(async () => {
       try {
-        await save({
-          data: {
-            id: value.id,
-            name: value.name,
-            sheet: value.sheet,
-            campaign_id: value.campaign_id,
-          },
-        });
-        baseline.current = JSON.stringify(value);
+        if (editable) {
+          await save({
+            data: {
+              id: value.id,
+              name: value.name,
+              sheet: value.sheet,
+              campaign_id: value.campaign_id,
+            },
+          });
+          baseline.current = JSON.stringify(value);
+        } else if (master) {
+          const saved = await saveResources({
+            data: { id: value.id, resources: value.sheet.resources },
+          });
+          baseline.current = JSON.stringify(saved);
+          if (JSON.stringify(latest.current) === JSON.stringify(value)) {
+            latest.current = saved;
+            setCh(saved);
+          }
+        } else {
+          throw new Error("Você não pode alterar esta ficha.");
+        }
         if (JSON.stringify(latest.current) === baseline.current) setStatus("Salvo");
         void qc.invalidateQueries({ queryKey: ["characters"] });
+        void qc.invalidateQueries({ queryKey: ["character", value.id] });
+        if (value.campaign_id)
+          void qc.invalidateQueries({ queryKey: ["campaign", value.campaign_id] });
       } catch (e) {
         failure = e;
         setStatus("Falha ao salvar");
@@ -122,7 +156,7 @@ function CharacterSheet({
     if (failure) throw failure;
   }
   useEffect(() => {
-    if (example || !editable || JSON.stringify(ch) === baseline.current) return;
+    if (example || !resourceEditable || JSON.stringify(ch) === baseline.current) return;
     setStatus("Alterações pendentes");
     const timer = setTimeout(() => {
       void persist(ch).catch(() => {});
@@ -138,10 +172,18 @@ function CharacterSheet({
     window.addEventListener("beforeunload", guard);
     return () => {
       window.removeEventListener("beforeunload", guard);
-      if (!example && editable && JSON.stringify(latest.current) !== baseline.current)
+      if (!example && resourceEditable && JSON.stringify(latest.current) !== baseline.current)
         void persist(latest.current).catch(() => {});
     };
-  }, [example]);
+  }, [example, resourceEditable]);
+  useEffect(() => {
+    const serialized = JSON.stringify(initial);
+    if (JSON.stringify(latest.current) === baseline.current && serialized !== baseline.current) {
+      baseline.current = serialized;
+      latest.current = initial;
+      setCh(initial);
+    }
+  }, [initial]);
   useEffect(() => {
     let active = true;
     if (!ch.sheet.portrait) {
@@ -159,7 +201,10 @@ function CharacterSheet({
     };
   }, [ch.sheet.portrait]);
   function patchSheet(patch: Partial<Sheet>) {
-    setCh((prev) => ({ ...prev, sheet: { ...prev.sheet, ...patch } }));
+    setCh((prev) => ({
+      ...prev,
+      sheet: applyAutomaticResources({ ...prev.sheet, ...patch }),
+    }));
   }
   function resource(key: "life" | "sanity" | "effort", current: number) {
     patchSheet({
@@ -271,6 +316,11 @@ function CharacterSheet({
     }
   }
   const s = ch.sheet;
+  const temporaryCount = attributes.filter((key) => s.temporaryAttributes[key] !== 0).length;
+  const nexOptions = [...Array.from({ length: 19 }, (_, index) => (index + 1) * 5), 99];
+  if (!nexOptions.includes(s.nex)) nexOptions.push(s.nex);
+  nexOptions.sort((a, b) => a - b);
+  const standardClass = classOptions.includes(s.className as (typeof classOptions)[number]);
   const tabs = [
     { id: "combate", label: "Combate", icon: Swords },
     { id: "habilidades", label: "Poderes", icon: Sparkles },
@@ -389,13 +439,44 @@ function CharacterSheet({
                 title={`Rolar ${attributeNames[key]}`}
                 disabled={rolling || !editable}
                 onClick={() =>
-                  void doRoll(attributeNames[key], attributeExpression(s.attributes[key]))
+                  void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
                 }
               >
-                <strong>{s.attributes[key]}</strong>
+                <strong>{effectiveAttribute(s, key)}</strong>
                 <span>{key}</span>
+                {s.temporaryAttributes[key] !== 0 && (
+                  <small className="attribute-temporary">
+                    {s.attributes[key]} {s.temporaryAttributes[key] > 0 ? "+" : ""}
+                    {s.temporaryAttributes[key]}
+                  </small>
+                )}
               </Button>
             ))}
+          </div>
+          <div className="temporary-bar">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setTemporaryOpen(true)}
+              aria-label="Editar bônus temporários"
+            >
+              <TimerReset />
+              Bônus temporários
+              {temporaryCount > 0 && <span>{temporaryCount}</span>}
+            </Button>
+            {temporaryCount > 0 && editable && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  patchSheet({
+                    temporaryAttributes: { AGI: 0, FOR: 0, INT: 0, PRE: 0, VIG: 0 },
+                  })
+                }
+              >
+                Limpar
+              </Button>
+            )}
           </div>
           <div className="stat-pair">
             <div>
@@ -411,6 +492,31 @@ function CharacterSheet({
                 <small> m</small>
               </strong>
             </div>
+          </div>
+          {master && !editable && (
+            <p className="master-resource-note">
+              Como mestre, você pode ajustar os valores atuais de PV, SAN e PE.
+            </p>
+          )}
+          <div className="resource-mode">
+            <div>
+              <Calculator size={15} />
+              <span>
+                <strong>Cálculo automático</strong>
+                <small>Classe, NEX, VIG e PRE</small>
+              </span>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              role="switch"
+              aria-checked={s.autoResources}
+              aria-label="Cálculo automático de recursos"
+              disabled={!editable || !standardClass}
+              onClick={() => patchSheet({ autoResources: !s.autoResources })}
+            >
+              {s.autoResources ? "Ativado" : "Manual"}
+            </Button>
           </div>
           <div className="resource-list">
             {(
@@ -442,7 +548,7 @@ function CharacterSheet({
                     size="icon"
                     title={`Diminuir ${label}`}
                     aria-label={`Diminuir ${label}`}
-                    disabled={!editable}
+                    disabled={!resourceEditable}
                     onClick={() => resource(key, s.resources[key].current - 1)}
                   >
                     <Minus size={13} />
@@ -453,7 +559,7 @@ function CharacterSheet({
                     min={0}
                     max={s.resources[key].max}
                     value={s.resources[key].current}
-                    disabled={!editable}
+                    disabled={!resourceEditable}
                     onChange={(e) => resource(key, Number(e.target.value))}
                   />
                   <Button
@@ -461,7 +567,7 @@ function CharacterSheet({
                     size="icon"
                     title={`Aumentar ${label}`}
                     aria-label={`Aumentar ${label}`}
-                    disabled={!editable}
+                    disabled={!resourceEditable}
                     onClick={() => resource(key, s.resources[key].current + 1)}
                   >
                     <Plus size={13} />
@@ -531,7 +637,7 @@ function CharacterSheet({
                       void doRoll(
                         skill.name,
                         attributeExpression(
-                          s.attributes[skill.attribute],
+                          effectiveAttribute(s, skill.attribute),
                           skill.training + skill.bonus,
                         ),
                       )
@@ -652,7 +758,10 @@ function CharacterSheet({
                           onClick={() =>
                             void doRoll(
                               `Ataque: ${i.name}`,
-                              attributeExpression(s.attributes[i.testAttribute], i.testBonus),
+                              attributeExpression(
+                                effectiveAttribute(s, i.testAttribute),
+                                i.testBonus,
+                              ),
                             )
                           }
                         >
@@ -757,18 +866,39 @@ function CharacterSheet({
             />
             <Field label="Jogador" value={s.player} onChange={(player) => patchSheet({ player })} />
             <Field label="Origem" value={s.origin} onChange={(origin) => patchSheet({ origin })} />
-            <Field
+            <Choice
               label="Classe"
-              value={s.className}
-              onChange={(className) => patchSheet({ className })}
+              value={standardClass ? s.className : "Personalizada"}
+              onChange={(className) =>
+                patchSheet(
+                  className === "Personalizada"
+                    ? { className: "", autoResources: false }
+                    : { className },
+                )
+              }
+              options={[
+                ...classOptions.map((option) => ({ value: option, label: option })),
+                { value: "Personalizada", label: "Classe personalizada" },
+              ]}
             />
             <Field label="Trilha" value={s.track} onChange={(track) => patchSheet({ track })} />
-            <Field
-              label="NEX (%)"
-              type="number"
-              value={s.nex}
-              onChange={(nex) => patchSheet({ nex: Math.max(0, Math.min(100, Number(nex))) })}
+            <Choice
+              label="NEX"
+              value={String(s.nex)}
+              onChange={(nex) => patchSheet({ nex: Number(nex) })}
+              options={nexOptions.map((nex) => ({ value: String(nex), label: `${nex}%` }))}
             />
+          </div>
+          {!standardClass && (
+            <Field
+              label="Nome da classe personalizada"
+              value={s.className}
+              onChange={(className) => patchSheet({ className, autoResources: false })}
+            />
+          )}
+          <div className="editor-help">
+            <strong>Atributos base</strong>
+            <span>Eles definem os recursos automáticos. Bônus temporários ficam separados.</span>
           </div>
           <div className="grid grid-cols-5 gap-2">
             {attributes.map((a) => (
@@ -785,6 +915,24 @@ function CharacterSheet({
               />
             ))}
           </div>
+          <div className="editor-help">
+            <strong>PV, SAN e PE máximos</strong>
+            <span>
+              {s.autoResources
+                ? "Calculados pela classe, NEX e atributos base. Dano e gasto atual são preservados."
+                : "Modo manual: edite os máximos para aplicar regras próprias."}
+            </span>
+          </div>
+          <Choice
+            label="Modo de cálculo"
+            value={s.autoResources ? "auto" : "manual"}
+            disabled={!standardClass}
+            onChange={(mode) => patchSheet({ autoResources: mode === "auto" })}
+            options={[
+              { value: "auto", label: "Automático pelo livro básico" },
+              { value: "manual", label: "Manual para regras personalizadas" },
+            ]}
+          />
           <div className="grid grid-cols-3 gap-2">
             {(["life", "sanity", "effort"] as const).map((key, i) => (
               <Field
@@ -792,6 +940,7 @@ function CharacterSheet({
                 label={["PV máximo", "SAN máximo", "PE máximo"][i] ?? key}
                 type="number"
                 value={s.resources[key].max}
+                disabled={s.autoResources}
                 onChange={(v) => {
                   const max = Math.max(0, Math.min(9999, Number(v)));
                   patchSheet({
@@ -832,6 +981,96 @@ function CharacterSheet({
               Excluir agente
             </Button>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={temporaryOpen} onOpenChange={setTemporaryOpen}>
+        <DialogContent className="editor-modal">
+          <DialogTitle>Bônus temporários</DialogTitle>
+          <DialogDescription>
+            Some ou remova modificadores sem apagar os atributos base. O total já entra nos testes
+            de atributos, perícias e ataques.
+          </DialogDescription>
+          <div className="temporary-list">
+            {attributes.map((key) => (
+              <div className="temporary-row" key={key}>
+                <div>
+                  <strong>{attributeNames[key]}</strong>
+                  <span>
+                    Base {s.attributes[key]} · Total {effectiveAttribute(s, key)}
+                  </span>
+                </div>
+                <div className="temporary-controls">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={`Diminuir bônus de ${attributeNames[key]}`}
+                    disabled={!editable || s.temporaryAttributes[key] <= -10}
+                    onClick={() =>
+                      patchSheet({
+                        temporaryAttributes: {
+                          ...s.temporaryAttributes,
+                          [key]: s.temporaryAttributes[key] - 1,
+                        },
+                      })
+                    }
+                  >
+                    <Minus />
+                  </Button>
+                  <Input
+                    aria-label={`Bônus temporário de ${attributeNames[key]}`}
+                    type="number"
+                    min={-10}
+                    max={10}
+                    disabled={!editable}
+                    value={s.temporaryAttributes[key]}
+                    onChange={(event) =>
+                      patchSheet({
+                        temporaryAttributes: {
+                          ...s.temporaryAttributes,
+                          [key]: Math.max(-10, Math.min(10, Number(event.target.value))),
+                        },
+                      })
+                    }
+                  />
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={`Aumentar bônus de ${attributeNames[key]}`}
+                    disabled={!editable || s.temporaryAttributes[key] >= 10}
+                    onClick={() =>
+                      patchSheet({
+                        temporaryAttributes: {
+                          ...s.temporaryAttributes,
+                          [key]: s.temporaryAttributes[key] + 1,
+                        },
+                      })
+                    }
+                  >
+                    <Plus />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="temporary-note">
+            PV e PE automáticos usam Vigor e Presença base, sem o modificador temporário.
+          </p>
+          <Button
+            variant="outline"
+            disabled={!editable || temporaryCount === 0}
+            onClick={() =>
+              patchSheet({
+                temporaryAttributes: { AGI: 0, FOR: 0, INT: 0, PRE: 0, VIG: 0 },
+              })
+            }
+          >
+            <RotateCcw />
+            Limpar todos os bônus
+          </Button>
+          <Button onClick={() => setTemporaryOpen(false)}>
+            <Check />
+            Concluir
+          </Button>
         </DialogContent>
       </Dialog>
       <Dialog

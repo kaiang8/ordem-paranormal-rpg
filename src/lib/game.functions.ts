@@ -73,6 +73,24 @@ export const saveCharacter = createServerFn({ method: "POST" })
     if (!row) throw new Error("Ficha não encontrada.");
     return character(row);
   });
+export const saveCharacterResources = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ id: z.uuid(), resources: sheetSchema.shape.resources }).parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .rpc("update_character_resources", {
+        actor_id: context.userId,
+        target_id: data.id,
+        new_resources: JSON.parse(JSON.stringify(data.resources)),
+      })
+      .single();
+    check(error);
+    if (!row) throw new Error("Você não pode alterar os recursos desta ficha.");
+    return character(row);
+  });
 export const deleteCharacter = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => id.parse(input))

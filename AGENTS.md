@@ -36,3 +36,5 @@ use the editor.
 - Character JSON uses a private, versioned export format without storage credentials or portrait URLs, so exported files remain independent of signed access links.
 - Use private data-free realtime notifications for character sheets and RLS-filtered insert subscriptions for rolls; large sheet bodies never travel through realtime broadcasts.
 - Portrait reads must bind the file folder to its owner; campaign masters may read only matching portraits owned by characters in their campaigns, so editable portrait references cannot grant access to another user's files.
+- Automatic resource formulas and temporary-attribute rules stay in `src/lib/game.ts`; resource recalculation preserves the difference between current and maximum values and uses base attributes only.
+- Campaign masters change resources through the dedicated authenticated server function and service-role-only RPC; it atomically updates only `sheet.resources` after verifying campaign ownership, never the whole sheet.

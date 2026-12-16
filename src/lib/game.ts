@@ -27,6 +27,20 @@ export const skillSchema = z.object({
   training: integer.min(0).max(99),
   bonus: integer.min(-99).max(99),
 });
+const attributeBlock = z.object({
+  AGI: integer.min(0).max(10),
+  FOR: integer.min(0).max(10),
+  INT: integer.min(0).max(10),
+  PRE: integer.min(0).max(10),
+  VIG: integer.min(0).max(10),
+});
+const temporaryAttributeBlock = z.object({
+  AGI: integer.min(-10).max(10),
+  FOR: integer.min(-10).max(10),
+  INT: integer.min(-10).max(10),
+  PRE: integer.min(-10).max(10),
+  VIG: integer.min(-10).max(10),
+});
 export const sheetSchema = z.object({
   player: z.string().max(120),
   origin: z.string().max(120),
@@ -37,12 +51,14 @@ export const sheetSchema = z.object({
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
-  attributes: z.object({
-    AGI: integer.min(0).max(10),
-    FOR: integer.min(0).max(10),
-    INT: integer.min(0).max(10),
-    PRE: integer.min(0).max(10),
-    VIG: integer.min(0).max(10),
+  autoResources: z.boolean().default(false),
+  attributes: attributeBlock,
+  temporaryAttributes: temporaryAttributeBlock.default({
+    AGI: 0,
+    FOR: 0,
+    INT: 0,
+    PRE: 0,
+    VIG: 0,
   }),
   resources: z.object({
     life: z.object({ current: integer.min(0).max(9999), max: integer.min(0).max(9999) }),
@@ -113,8 +129,62 @@ export const skillDefaults: [string, Attribute][] = [
   ["Tecnologia", "INT"],
   ["Vontade", "PRE"],
 ];
-export function newSheet(): Sheet {
+export const classOptions = ["Combatente", "Especialista", "Ocultista"] as const;
+const classProgression = {
+  Combatente: { life: [20, 4], effort: [2, 2], sanity: [12, 3] },
+  Especialista: { life: [16, 3], effort: [3, 3], sanity: [16, 4] },
+  Ocultista: { life: [12, 2], effort: [4, 4], sanity: [20, 5] },
+} as const;
+export const resourceKeys = ["life", "sanity", "effort"] as const;
+export function automaticMaximums(
+  sheet: Pick<Sheet, "className" | "nex" | "attributes">,
+): Record<(typeof resourceKeys)[number], number> | null {
+  const rule = classProgression[sheet.className as keyof typeof classProgression];
+  if (!rule) return null;
+  const level = Math.max(1, Math.ceil(sheet.nex / 5));
+  const vig = sheet.attributes.VIG;
+  const pre = sheet.attributes.PRE;
   return {
+    life: rule.life[0] + vig + (level - 1) * (rule.life[1] + vig),
+    sanity: rule.sanity[0] + (level - 1) * rule.sanity[1],
+    effort: rule.effort[0] + pre + (level - 1) * (rule.effort[1] + pre),
+  };
+}
+export function recalculateResources(sheet: Sheet): Sheet["resources"] {
+  const maximums = automaticMaximums(sheet);
+  if (!maximums) return sheet.resources;
+  return {
+    life: {
+      max: maximums.life,
+      current: clampResource(
+        sheet.resources.life.current + maximums.life - sheet.resources.life.max,
+        maximums.life,
+      ),
+    },
+    sanity: {
+      max: maximums.sanity,
+      current: clampResource(
+        sheet.resources.sanity.current + maximums.sanity - sheet.resources.sanity.max,
+        maximums.sanity,
+      ),
+    },
+    effort: {
+      max: maximums.effort,
+      current: clampResource(
+        sheet.resources.effort.current + maximums.effort - sheet.resources.effort.max,
+        maximums.effort,
+      ),
+    },
+  };
+}
+export function applyAutomaticResources(sheet: Sheet): Sheet {
+  return sheet.autoResources ? { ...sheet, resources: recalculateResources(sheet) } : sheet;
+}
+export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {
+  return Math.max(0, sheet.attributes[attribute] + sheet.temporaryAttributes[attribute]);
+}
+export function newSheet(): Sheet {
+  const sheet: Sheet = {
     player: "",
     origin: "",
     className: "Especialista",
@@ -124,14 +194,26 @@ export function newSheet(): Sheet {
     movement: 9,
     portrait: "",
     notes: "",
+    autoResources: true,
     attributes: { AGI: 1, FOR: 1, INT: 1, PRE: 1, VIG: 1 },
+    temporaryAttributes: { AGI: 0, FOR: 0, INT: 0, PRE: 0, VIG: 0 },
     resources: {
-      life: { current: 20, max: 20 },
-      sanity: { current: 20, max: 20 },
-      effort: { current: 10, max: 10 },
+      life: { current: 0, max: 0 },
+      sanity: { current: 0, max: 0 },
+      effort: { current: 0, max: 0 },
     },
     skills: skillDefaults.map(([name, attribute]) => ({ name, attribute, training: 0, bonus: 0 })),
     items: [],
+  };
+  const maximums = automaticMaximums(sheet);
+  if (!maximums) throw new Error("Classe inicial inválida.");
+  return {
+    ...sheet,
+    resources: {
+      life: { current: maximums.life, max: maximums.life },
+      sanity: { current: maximums.sanity, max: maximums.sanity },
+      effort: { current: maximums.effort, max: maximums.effort },
+    },
   };
 }
 export function exampleCharacter(): Character {
@@ -141,6 +223,7 @@ export function exampleCharacter(): Character {
   sheet.className = "Especialista";
   sheet.track = "Infiltrador";
   sheet.nex = 35;
+  sheet.autoResources = false;
   sheet.attributes = { AGI: 3, FOR: 1, INT: 3, PRE: 2, VIG: 2 };
   sheet.resources = {
     life: { current: 38, max: 42 },

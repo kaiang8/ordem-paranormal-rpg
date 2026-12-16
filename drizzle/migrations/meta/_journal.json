@@ -29,6 +29,13 @@
       "when": 1797386194730,
       "tag": "0003_bind_portraits_to_owner_and_campaign_master",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797387318609,
+      "tag": "0004_master_resource_adjustments",
+      "breakpoints": true
     }
   ]
 }

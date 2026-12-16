@@ -18,7 +18,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { charactersQuery } from "@/lib/game.queries";
-import { newSheet, exampleCharacter, decodeExport, type Character } from "@/lib/game";
+import {
+  newSheet,
+  exampleCharacter,
+  decodeExport,
+  applyAutomaticResources,
+  classOptions,
+  type Character,
+} from "@/lib/game";
 import { saveCharacter } from "@/lib/game.functions";
 import scenery from "@/assets/observatory.asset.json";
 import { Field, Choice } from "./fields";
@@ -64,7 +71,7 @@ function CharacterList({
       const ch = await save({
         data: {
           name: name.trim(),
-          sheet: imported?.sheet ?? { ...newSheet(), className },
+          sheet: imported?.sheet ?? applyAutomaticResources({ ...newSheet(), className }),
           campaign_id: null,
         },
       });
@@ -204,7 +211,7 @@ function CharacterList({
               label="Classe"
               value={className}
               onChange={setClassName}
-              options={["Combatente", "Especialista", "Ocultista"].map((x) => ({
+              options={classOptions.map((x) => ({
                 value: x,
                 label: x,
               }))}

@@ -7,6 +7,9 @@ import {
   exportCharacter,
   decodeExport,
   exampleCharacter,
+  automaticMaximums,
+  recalculateResources,
+  effectiveAttribute,
 } from "@/lib/game";
 import { rollDice, validateExpression } from "@/lib/dice";
 describe("Regras da ficha", () => {
@@ -17,6 +20,49 @@ describe("Regras da ficha", () => {
   it("usa o maior d20 para atributo positivo e menor para zero", () => {
     expect(attributeExpression(3, 5)).toBe("3d20kh1+5");
     expect(attributeExpression(0, -2)).toBe("2d20kl1-2");
+  });
+  it("calcula os recursos do Combatente pela classe, NEX e atributos base", () => {
+    const sheet = { ...newSheet(), className: "Combatente", nex: 35 };
+    sheet.attributes.VIG = 2;
+    sheet.attributes.PRE = 1;
+    expect(automaticMaximums(sheet)).toEqual({ life: 58, sanity: 30, effort: 21 });
+  });
+  it("calcula os recursos do Especialista no NEX inicial", () => {
+    const sheet = newSheet();
+    expect(automaticMaximums(sheet)).toEqual({ life: 17, sanity: 16, effort: 4 });
+  });
+  it("calcula os recursos do Ocultista em NEX avançado", () => {
+    const sheet = { ...newSheet(), className: "Ocultista", nex: 50 };
+    sheet.attributes.VIG = 1;
+    sheet.attributes.PRE = 2;
+    expect(automaticMaximums(sheet)).toEqual({ life: 40, sanity: 65, effort: 60 });
+  });
+  it("preserva o dano e o PE gasto ao atualizar os máximos", () => {
+    const sheet = newSheet();
+    sheet.resources.life.current = 12;
+    sheet.resources.effort.current = 2;
+    sheet.nex = 10;
+    const resources = recalculateResources(sheet);
+    expect(resources.life).toEqual({ current: 16, max: 21 });
+    expect(resources.effort).toEqual({ current: 6, max: 8 });
+  });
+  it("aplica bônus temporários sem modificar o atributo base", () => {
+    const sheet = newSheet();
+    sheet.temporaryAttributes.FOR = 1;
+    expect(effectiveAttribute(sheet, "FOR")).toBe(2);
+    expect(sheet.attributes.FOR).toBe(1);
+    expect(attributeExpression(effectiveAttribute(sheet, "FOR"))).toBe("2d20kh1+0");
+    sheet.temporaryAttributes.FOR = -10;
+    expect(effectiveAttribute(sheet, "FOR")).toBe(0);
+  });
+  it("preserva o modo de cálculo e os bônus temporários na exportação", () => {
+    const c = exampleCharacter();
+    c.sheet.autoResources = true;
+    c.sheet.temporaryAttributes.FOR = 2;
+    const imported = decodeExport(exportCharacter(c));
+    expect(imported.sheet.autoResources).toBe(true);
+    expect(imported.sheet.temporaryAttributes.FOR).toBe(2);
+    expect(imported.sheet.attributes.FOR).toBe(c.sheet.attributes.FOR);
   });
   it("preserva ritual e dano personalizados na exportação", () => {
     const c = exampleCharacter();

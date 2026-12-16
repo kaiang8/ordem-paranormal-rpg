@@ -170,6 +170,24 @@ export type Database = {
     Functions: {
       join_campaign: { Args: { code: string }; Returns: string }
       my_campaigns: { Args: Record<PropertyKey, never>; Returns: string[] }
+      update_character_resources: {
+        Args: { actor_id: string; new_resources: Json; target_id: string }
+        Returns: {
+          campaign_id: string | null
+          created_at: string
+          id: string
+          name: string
+          owner_id: string
+          sheet: NonNullable<Json>
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "characters"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       [_ in never]: never
