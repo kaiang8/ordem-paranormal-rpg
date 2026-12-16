@@ -108,6 +108,64 @@ export type Database = {
           },
         ]
       }
+      item_uses: {
+        Row: {
+          campaign_id: string | null
+          character_id: string
+          character_name: string
+          costs: NonNullable<Json>
+          created_at: string
+          id: string
+          item_id: string
+          item_kind: string
+          item_name: string
+          owner_id: string
+          quantity_used: number
+        }
+        ComputedFields: never
+        Insert: {
+          campaign_id?: string | null
+          character_id: string
+          character_name: string
+          costs: NonNullable<Json>
+          created_at?: string
+          id?: string
+          item_id: string
+          item_kind: string
+          item_name: string
+          owner_id: string
+          quantity_used?: number
+        }
+        Update: {
+          campaign_id?: string | null
+          character_id?: string
+          character_name?: string
+          costs?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          item_id?: string
+          item_kind?: string
+          item_name?: string
+          owner_id?: string
+          quantity_used?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "item_uses_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "item_uses_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rolls: {
         Row: {
           audience: string
@@ -172,6 +230,24 @@ export type Database = {
       my_campaigns: { Args: Record<PropertyKey, never>; Returns: string[] }
       update_character_resources: {
         Args: { actor_id: string; new_resources: Json; target_id: string }
+        Returns: {
+          campaign_id: string | null
+          created_at: string
+          id: string
+          name: string
+          owner_id: string
+          sheet: NonNullable<Json>
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "characters"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      use_character_item: {
+        Args: { actor_id: string; requested_item_id: string; target_id: string }
         Returns: {
           campaign_id: string | null
           created_at: string

@@ -15,6 +15,7 @@ export function useGameRealtime(campaignId: string | null, userId: string | null
           queryKey: campaignId ? ["campaign", campaignId] : ["characters"],
         });
         void qc.invalidateQueries({ queryKey: ["rolls"] });
+        void qc.invalidateQueries({ queryKey: ["itemUses"] });
         void qc.invalidateQueries({ queryKey: ["character"] });
       }, 150);
     };
@@ -42,10 +43,26 @@ export function useGameRealtime(campaignId: string | null, userId: string | null
           )
           .subscribe()
       : null;
+    const itemUses = campaignId
+      ? supabase
+          .channel(`item-uses-${campaignId}-${Math.random().toString(36).slice(2)}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "INSERT",
+              schema: "public",
+              table: "item_uses",
+              filter: `campaign_id=eq.${campaignId}`,
+            },
+            refresh,
+          )
+          .subscribe()
+      : null;
     return () => {
       clearTimeout(timer);
       void supabase.removeChannel(channel);
       if (rolls) void supabase.removeChannel(rolls);
+      if (itemUses) void supabase.removeChannel(itemUses);
     };
   }, [qc, campaignId, userId]);
 }

@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { campaignsQuery, campaignQuery, rollsQuery } from "@/lib/game.queries";
+import { campaignsQuery, campaignQuery, rollsQuery, itemUsesQuery } from "@/lib/game.queries";
 import { createCampaign, joinCampaign } from "@/lib/game.functions";
 import { Field } from "./fields";
 import { useSession } from "./session";
@@ -142,6 +142,7 @@ export function CampaignsPage() {
 export function CampaignPage({ id }: { id: string }) {
   const { data } = useSuspenseQuery(campaignQuery(id));
   const { data: rolls } = useSuspenseQuery(rollsQuery({ campaign_id: id }));
+  const { data: uses } = useSuspenseQuery(itemUsesQuery({ campaign_id: id }));
   const { user } = useSession();
   useGameRealtime(id, user?.id ?? null);
   const { campaign, characters, isMaster } = data;
@@ -218,17 +219,17 @@ export function CampaignPage({ id }: { id: string }) {
             <Shield size={16} />
             <span>
               {isMaster
-                ? "Você consulta as fichas, mas somente o dono pode editá-las."
+                ? "Você ajusta PV, SAN e PE; o dono gerencia os demais dados da ficha."
                 : "Cada jogador mantém sua própria ficha."}
             </span>
           </div>
         </section>
         <section>
           <div className="section-label">
-            <h2>Rolagens da campanha</h2>
-            <span>{isMaster ? "TODAS" : "COMPARTILHADAS + SUAS"}</span>
+            <h2>Atividade da campanha</h2>
+            <span>{isMaster ? "ROLAGENS + USOS" : "VISÍVEIS PARA VOCÊ"}</span>
           </div>
-          <RollHistory rolls={rolls} />
+          <RollHistory rolls={rolls} uses={uses} />
         </section>
       </div>
     </main>

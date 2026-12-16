@@ -22,7 +22,7 @@ import {
   newSheet,
   exampleCharacter,
   decodeExport,
-  applyAutomaticResources,
+  applyAutomaticRules,
   classOptions,
   type Character,
 } from "@/lib/game";
@@ -71,7 +71,7 @@ function CharacterList({
       const ch = await save({
         data: {
           name: name.trim(),
-          sheet: imported?.sheet ?? applyAutomaticResources({ ...newSheet(), className }),
+          sheet: applyAutomaticRules(imported?.sheet ?? { ...newSheet(), className }),
           campaign_id: null,
         },
       });

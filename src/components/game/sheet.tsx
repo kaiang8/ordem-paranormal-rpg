@@ -30,18 +30,22 @@ import {
   RotateCcw,
   Calculator,
   TimerReset,
+  ShieldCheck,
+  Backpack,
+  Play,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { characterQuery, campaignsQuery, rollsQuery } from "@/lib/game.queries";
+import { characterQuery, campaignsQuery, rollsQuery, itemUsesQuery } from "@/lib/game.queries";
 import {
   saveCharacter,
   saveCharacterResources,
   deleteCharacter,
   createRoll,
+  useCharacterItem,
 } from "@/lib/game.functions";
 import {
   attributes,
@@ -50,14 +54,22 @@ import {
   clampResource,
   exportCharacter,
   exampleCharacter,
-  applyAutomaticResources,
+  applyAutomaticRules,
+  automaticDefense,
   effectiveAttribute,
+  isEquipment,
+  isUsableItem,
+  itemCosts,
+  canUseItem,
+  consumeItem,
   classOptions,
   type Character,
   type Campaign,
   type Sheet,
   type Item,
   type GameRoll,
+  type ItemUse,
+  type ResourceCosts,
 } from "@/lib/game";
 import { validateExpression, rollDice } from "@/lib/dice";
 import { supabase } from "@/integrations/supabase/client";
@@ -92,6 +104,8 @@ function CharacterSheet({
   const [portrait, setPortrait] = useState("");
   const [rolling, setRolling] = useState(false);
   const [exampleRolls, setExampleRolls] = useState<GameRoll[]>([]);
+  const [exampleUses, setExampleUses] = useState<ItemUse[]>([]);
+  const [usingItem, setUsingItem] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [temporaryOpen, setTemporaryOpen] = useState(false);
@@ -106,6 +120,7 @@ function CharacterSheet({
   const saveResources = useServerFn(saveCharacterResources);
   const remove = useServerFn(deleteCharacter);
   const roll = useServerFn(createRoll);
+  const useItem = useServerFn(useCharacterItem);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const baseline = useRef(JSON.stringify(initial));
@@ -203,7 +218,7 @@ function CharacterSheet({
   function patchSheet(patch: Partial<Sheet>) {
     setCh((prev) => ({
       ...prev,
-      sheet: applyAutomaticResources({ ...prev.sheet, ...patch }),
+      sheet: applyAutomaticRules({ ...prev.sheet, ...patch }),
     }));
   }
   function resource(key: "life" | "sanity" | "effort", current: number) {
@@ -260,6 +275,84 @@ function CharacterSheet({
       setRolling(false);
     }
   }
+  function toggleEquipment(itemId: string) {
+    if (!editable) return;
+    patchSheet({
+      items: s.items.map((candidate) =>
+        candidate.id === itemId && isEquipment(candidate)
+          ? { ...candidate, equipped: !candidate.equipped }
+          : candidate,
+      ),
+    });
+  }
+  async function doUseItem(target: Item) {
+    if (!editable || usingItem || !canUseItem(s, target)) {
+      if (!canUseItem(s, target)) toast.error("Recursos insuficientes ou consumível esgotado.");
+      return;
+    }
+    if (example) {
+      const costs = itemCosts(target);
+      setCh((prev) => ({ ...prev, sheet: consumeItem(prev.sheet, target.id) }));
+      setExampleUses((prev) => [
+        {
+          id: crypto.randomUUID(),
+          owner_id: "example",
+          character_id: "example",
+          campaign_id: null,
+          character_name: ch.name,
+          item_id: target.id,
+          item_name: target.name,
+          item_kind: target.kind,
+          costs,
+          quantity_used: target.itemType === "consumable" ? 1 : 0,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      toast.success(`${target.name} usado.`);
+      return;
+    }
+    setUsingItem(target.id);
+    try {
+      const before = latest.current;
+      if (JSON.stringify(before) !== baseline.current) await persist(before);
+      const saved = await useItem({ data: { character_id: ch.id, item_id: target.id } });
+      baseline.current = JSON.stringify(saved);
+      setCh((prev) => {
+        const merged =
+          JSON.stringify(prev) === JSON.stringify(before)
+            ? saved
+            : {
+                ...prev,
+                sheet: {
+                  ...prev.sheet,
+                  resources: saved.sheet.resources,
+                  items: prev.sheet.items.map((candidate) =>
+                    candidate.id === target.id
+                      ? (saved.sheet.items.find((entry) => entry.id === target.id) ?? candidate)
+                      : candidate,
+                  ),
+                },
+              };
+        latest.current = merged;
+        return merged;
+      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["characters"] }),
+        qc.invalidateQueries({ queryKey: ["character", ch.id] }),
+        qc.invalidateQueries({ queryKey: ["itemUses"] }),
+        ...(ch.campaign_id
+          ? [qc.invalidateQueries({ queryKey: ["campaign", ch.campaign_id] })]
+          : []),
+      ]);
+      setStatus("Salvo");
+      toast.success(`${target.name} usado. Os custos foram descontados.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível usar este registro.");
+    } finally {
+      setUsingItem(null);
+    }
+  }
   function download() {
     const blob = new Blob([JSON.stringify(exportCharacter(ch), null, 2)], {
       type: "application/json",
@@ -295,12 +388,17 @@ function CharacterSheet({
       id: crypto.randomUUID(),
       name: "",
       kind: tab === "descricao" ? "combate" : tab,
+      itemType: tab === "combate" || tab === "descricao" ? "equipment" : "common",
+      equipped: false,
       expression: "",
       description: "",
       critical: "",
       testAttribute: "AGI",
       testBonus: 0,
+      defenseBonus: 0,
       cost: 0,
+      sanityCost: 0,
+      lifeCost: 0,
       quantity: 1,
       weight: 1,
     });
@@ -316,6 +414,8 @@ function CharacterSheet({
     }
   }
   const s = ch.sheet;
+  const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
+  const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
   const temporaryCount = attributes.filter((key) => s.temporaryAttributes[key] !== 0).length;
   const nexOptions = [...Array.from({ length: 19 }, (_, index) => (index + 1) * 5), 99];
   if (!nexOptions.includes(s.nex)) nexOptions.push(s.nex);
@@ -416,6 +516,61 @@ function CharacterSheet({
           Editar ficha
         </Button>
       </section>
+      <section className="equipment-hud" aria-labelledby="equipment-title">
+        <div className="section-label">
+          <h2 id="equipment-title">Equipamentos em uso</h2>
+          <span>
+            <Backpack size={14} /> {equippedItems.length.toString().padStart(2, "0")}
+          </span>
+        </div>
+        {equippedItems.length === 0 ? (
+          <p className="equipment-empty">
+            Nenhum equipamento em uso. Equipe armas e proteções pelas abas Combate e Inventário.
+          </p>
+        ) : (
+          <div className="equipment-grid">
+            {equippedItems.map((entry) => (
+              <article className="equipment-card" key={entry.id}>
+                <div className="equipment-card-heading">
+                  <span className="equipment-icon">
+                    {entry.kind === "combate" ? <Swords size={17} /> : <ShieldCheck size={17} />}
+                  </span>
+                  <div>
+                    <h3>{entry.name}</h3>
+                    <span>{entry.kind === "combate" ? "ARMA / COMBATE" : "EQUIPAMENTO"}</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={!editable}
+                    onClick={() => toggleEquipment(entry.id)}
+                  >
+                    Desequipar
+                  </Button>
+                </div>
+                <div className="equipment-stats">
+                  {entry.expression && (
+                    <span>
+                      Dano <strong>{entry.expression}</strong>
+                    </span>
+                  )}
+                  {entry.critical && (
+                    <span>
+                      Crítico <strong>{entry.critical}</strong>
+                    </span>
+                  )}
+                  {entry.defenseBonus !== 0 && (
+                    <span>
+                      Defesa <strong>{entry.defenseBonus > 0 ? "+" : ""}{entry.defenseBonus}</strong>
+                    </span>
+                  )}
+                </div>
+                {entry.description && <p>{entry.description}</p>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
       <div className="sheet-layout">
         <aside className="attribute-panel">
           <div className="section-label">
@@ -479,9 +634,9 @@ function CharacterSheet({
             )}
           </div>
           <div className="stat-pair">
-            <div>
+            <div title={s.autoDefense ? "10 + Agilidade + equipamentos + bônus" : "Defesa manual"}>
               <Shield size={17} />
-              <span>Defesa</span>
+              <span>Defesa{s.autoDefense ? " · auto" : ""}</span>
               <strong>{s.defense}</strong>
             </div>
             <div>
@@ -728,67 +883,115 @@ function CharacterSheet({
                         variant="ghost"
                         size="icon"
                         title="Expandir informações"
+                        aria-label={`Expandir ${i.name}`}
                         onClick={() => setExpanded(expanded === i.id ? null : i.id)}
                       >
                         <ChevronDown className={expanded === i.id ? "rotate-180" : ""} />
                       </Button>
-                      <div>
+                      <div className="item-summary">
                         <h3>{i.name}</h3>
                         <p>
+                          {(tab === "combate" || tab === "inventario") && (
+                            <span className="item-kind">
+                              {i.itemType === "equipment"
+                                ? "EQUIPAMENTO"
+                                : i.itemType === "consumable"
+                                  ? "CONSUMÍVEL"
+                                  : "ITEM COMUM"}
+                            </span>
+                          )}
                           {i.expression && (
                             <span>
                               Dano: <strong>{i.expression}</strong>
                             </span>
                           )}
                           {i.critical && <span>Crítico: {i.critical}</span>}
-                          {tab === "rituais" && <span>Custo: {i.cost} PE</span>}
-                          {tab === "inventario" && (
+                          {isUsableItem(i) && <span>Custo: {formatCosts(itemCosts(i))}</span>}
+                          {isEquipment(i) && i.defenseBonus !== 0 && (
+                            <span>
+                              Defesa: {i.defenseBonus > 0 ? "+" : ""}
+                              {i.defenseBonus}
+                            </span>
+                          )}
+                          {(tab === "inventario" || i.itemType === "consumable") && (
                             <span>
                               {i.quantity} un. · {i.weight} espaços
                             </span>
                           )}
                         </p>
                       </div>
-                      {tab === "combate" && (
+                      <div className="item-actions">
+                        {isUsableItem(i) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="item-use-button"
+                            disabled={!editable || usingItem !== null || !canUseItem(s, i)}
+                            onClick={() => void doUseItem(i)}
+                          >
+                            {usingItem === i.id ? (
+                              <LoaderCircle className="animate-spin" />
+                            ) : (
+                              <Play />
+                            )}
+                            Usar
+                          </Button>
+                        )}
+                        {isEquipment(i) && (
+                          <Button
+                            variant={i.equipped ? "secondary" : "outline"}
+                            size="sm"
+                            className="item-equip-button"
+                            disabled={!editable}
+                            onClick={() => toggleEquipment(i.id)}
+                          >
+                            <ShieldCheck />
+                            {i.equipped ? "Desequipar" : "Equipar"}
+                          </Button>
+                        )}
+                        {tab === "combate" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title={`Teste de ataque ${i.name}`}
+                            aria-label={`Teste de ataque ${i.name}`}
+                            disabled={!editable || rolling}
+                            onClick={() =>
+                              void doRoll(
+                                `Ataque: ${i.name}`,
+                                attributeExpression(
+                                  effectiveAttribute(s, i.testAttribute),
+                                  i.testBonus,
+                                ),
+                              )
+                            }
+                          >
+                            <Swords />
+                          </Button>
+                        )}
+                        {i.expression && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title={`Rolar ${i.name}`}
+                            aria-label={`Rolar ${i.name}`}
+                            disabled={!editable || rolling}
+                            onClick={() => void doRoll(i.name, i.expression)}
+                          >
+                            <Dices />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
-                          title={`Teste de ataque ${i.name}`}
-                          disabled={!editable || rolling}
-                          onClick={() =>
-                            void doRoll(
-                              `Ataque: ${i.name}`,
-                              attributeExpression(
-                                effectiveAttribute(s, i.testAttribute),
-                                i.testBonus,
-                              ),
-                            )
-                          }
+                          title={`Editar ${i.name}`}
+                          aria-label={`Editar ${i.name}`}
+                          disabled={!editable}
+                          onClick={() => setItem({ ...i })}
                         >
-                          <Swords />
+                          <Pencil size={13} />
                         </Button>
-                      )}
-                      {i.expression && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title={`Rolar ${i.name}`}
-                          aria-label={`Rolar ${i.name}`}
-                          disabled={!editable || rolling}
-                          onClick={() => void doRoll(i.name, i.expression)}
-                        >
-                          <Dices />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title={`Editar ${i.name}`}
-                        disabled={!editable}
-                        onClick={() => setItem({ ...i })}
-                      >
-                        <Pencil size={13} />
-                      </Button>
+                      </div>
                     </div>
                     {expanded === i.id && (
                       <p className="item-description">
@@ -839,14 +1042,14 @@ function CharacterSheet({
               }
             />
             <div className="roll-history-title">
-              <span>HISTÓRICO DE ROLAGENS</span>
+              <span>HISTÓRICO DE ROLAGENS E USOS</span>
               <span>{example ? "PRÉVIA" : "REGISTRO SEGURO"}</span>
             </div>
             {example ? (
-              <RollHistory rolls={exampleRolls} />
+              <RollHistory rolls={exampleRolls} uses={exampleUses} />
             ) : (
               <Suspense
-                fallback={<p className="text-muted-foreground text-sm">Carregando rolagens...</p>}
+                fallback={<p className="text-muted-foreground text-sm">Carregando histórico...</p>}
               >
                 <CharacterRolls id={ch.id} />
               </Suspense>
@@ -953,13 +1156,41 @@ function CharacterSheet({
               />
             ))}
           </div>
+          <div className="editor-help">
+            <strong>Defesa</strong>
+            <span>
+              {s.autoDefense
+                ? `10 + Agilidade ${effectiveAttribute(s, "AGI")} + equipamentos ${equipmentDefense} + bônus ${s.defenseBonus} = ${automaticDefense(s)}. A Agilidade temporária também conta.`
+                : "Modo manual: informe o valor total para aplicar regras próprias."}
+            </span>
+          </div>
+          <Choice
+            label="Cálculo da defesa"
+            value={s.autoDefense ? "auto" : "manual"}
+            onChange={(mode) => patchSheet({ autoDefense: mode === "auto" })}
+            options={[
+              { value: "auto", label: "Automática: 10 + AGI + equipamento + bônus" },
+              { value: "manual", label: "Manual para regras personalizadas" },
+            ]}
+          />
           <div className="grid grid-cols-2 gap-4">
-            <Field
-              label="Defesa"
-              type="number"
-              value={s.defense}
-              onChange={(v) => patchSheet({ defense: Math.max(0, Math.min(999, Number(v))) })}
-            />
+            {s.autoDefense ? (
+              <Field
+                label="Bônus adicional de defesa"
+                type="number"
+                value={s.defenseBonus}
+                onChange={(v) =>
+                  patchSheet({ defenseBonus: Math.max(-99, Math.min(999, Number(v))) })
+                }
+              />
+            ) : (
+              <Field
+                label="Defesa manual"
+                type="number"
+                value={s.defense}
+                onChange={(v) => patchSheet({ defense: Math.max(0, Math.min(999, Number(v))) })}
+              />
+            )}
             <Field
               label="Deslocamento (m)"
               type="number"
@@ -1083,7 +1314,9 @@ function CharacterSheet({
           <DialogTitle>
             {s.items.some((i) => i.id === item?.id) ? "Editar registro" : "Novo registro"}
           </DialogTitle>
-          <DialogDescription>Defina as informações e os dados do seu conteúdo.</DialogDescription>
+          <DialogDescription>
+            Personalize dados, custos, classificação e efeitos. Nada é fixo pelo catálogo.
+          </DialogDescription>
           {item && (
             <>
               <Field
@@ -1091,6 +1324,25 @@ function CharacterSheet({
                 value={item.name}
                 onChange={(name) => setItem({ ...item, name })}
               />
+              {(item.kind === "combate" || item.kind === "inventario") && (
+                <Choice
+                  label="Classificação do item"
+                  value={item.itemType}
+                  onChange={(value) => {
+                    const itemType = value as Item["itemType"];
+                    setItem({
+                      ...item,
+                      itemType,
+                      equipped: itemType === "equipment" ? item.equipped : false,
+                    });
+                  }}
+                  options={[
+                    { value: "equipment", label: "Equipamento — pode ser equipado" },
+                    { value: "consumable", label: "Consumível — apenas usar" },
+                    { value: "common", label: "Item comum — sem ação" },
+                  ]}
+                />
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <Field
                   label="Expressão de dano/dados"
@@ -1124,17 +1376,66 @@ function CharacterSheet({
                   />
                 </div>
               )}
-              {item.kind === "rituais" && (
+              {isEquipment(item) && (
                 <Field
-                  label="Custo em PE"
+                  label="Bônus de defesa enquanto equipado"
                   type="number"
-                  value={item.cost}
+                  value={item.defenseBonus}
                   onChange={(v) =>
-                    setItem({ ...item, cost: Math.max(0, Math.min(999, Number(v))) })
+                    setItem({
+                      ...item,
+                      defenseBonus: Math.max(-99, Math.min(99, Number(v))),
+                    })
                   }
                 />
-              )}{" "}
-              {item.kind === "inventario" && (
+              )}
+              {isUsableItem(item) && (
+                <div className="item-cost-editor">
+                  <div className="editor-help">
+                    <strong>Custo por uso</strong>
+                    <span>
+                      O botão Usar desconta estes valores e grava a ação no histórico. Deixe zero
+                      quando não houver custo.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Field
+                      label="PE"
+                      type="number"
+                      value={item.cost}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          cost: Math.max(0, Math.min(999, Math.round(Number(v)))),
+                        })
+                      }
+                    />
+                    <Field
+                      label="Sanidade"
+                      type="number"
+                      value={item.sanityCost}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          sanityCost: Math.max(0, Math.min(999, Math.round(Number(v)))),
+                        })
+                      }
+                    />
+                    <Field
+                      label="PV"
+                      type="number"
+                      value={item.lifeCost}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          lifeCost: Math.max(0, Math.min(999, Math.round(Number(v)))),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+              {(item.kind === "inventario" || item.itemType === "consumable") && (
                 <div className="grid grid-cols-2 gap-3">
                   <Field
                     label="Quantidade"
@@ -1211,43 +1512,89 @@ function CharacterSheet({
   );
 }
 function CharacterRolls({ id }: { id: string }) {
-  const { data } = useSuspenseQuery(rollsQuery({ character_id: id }));
-  return <RollHistory rolls={data} />;
+  const { data: rolls } = useSuspenseQuery(rollsQuery({ character_id: id }));
+  const { data: uses } = useSuspenseQuery(itemUsesQuery({ character_id: id }));
+  return <RollHistory rolls={rolls} uses={uses} />;
 }
-export function RollHistory({ rolls }: { rolls: GameRoll[] }) {
+function formatCosts(costs: ResourceCosts) {
+  const parts = [
+    costs.effort > 0 ? `${costs.effort} PE` : "",
+    costs.sanity > 0 ? `${costs.sanity} SAN` : "",
+    costs.life > 0 ? `${costs.life} PV` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : "sem custo";
+}
+export function RollHistory({ rolls, uses = [] }: { rolls: GameRoll[]; uses?: ItemUse[] }) {
+  const activity = [
+    ...rolls.map((roll) => ({ type: "roll" as const, value: roll, created_at: roll.created_at })),
+    ...uses.map((use) => ({ type: "use" as const, value: use, created_at: use.created_at })),
+  ]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 60);
   return (
     <div className="roll-history">
-      {rolls.length === 0 ? (
+      {activity.length === 0 ? (
         <div className="no-rolls">
           <Dices size={24} />
-          <p>Nenhuma rolagem registrada.</p>
+          <p>Nenhuma rolagem ou uso registrado.</p>
         </div>
       ) : (
-        rolls.map((r) => (
-          <article className="roll-record" key={r.id}>
-            <span className="roll-total">{r.result.total}</span>
-            <div>
-              <h3>{r.label}</h3>
-              <p>
-                {r.character_name} · {r.expression}
-              </p>
-              <span className="roll-output">{r.result.output}</span>
-            </div>
-            <div className="roll-meta">
-              {r.audience === "all" ? (
-                <Users size={12} aria-label="Compartilhada" />
-              ) : (
-                <Lock size={12} aria-label="Privada" />
-              )}
-              <time>
-                {new Date(r.created_at).toLocaleTimeString("pt-BR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </time>
-            </div>
-          </article>
-        ))
+        activity.map((entry) =>
+          entry.type === "roll" ? (
+            <article className="roll-record" key={entry.value.id}>
+              <span className="roll-total">{entry.value.result.total}</span>
+              <div>
+                <h3>{entry.value.label}</h3>
+                <p>
+                  {entry.value.character_name} · {entry.value.expression}
+                </p>
+                <span className="roll-output">{entry.value.result.output}</span>
+              </div>
+              <div className="roll-meta">
+                {entry.value.audience === "all" ? (
+                  <Users size={12} aria-label="Compartilhada" />
+                ) : (
+                  <Lock size={12} aria-label="Privada" />
+                )}
+                <time>
+                  {new Date(entry.value.created_at).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </div>
+            </article>
+          ) : (
+            <article className="roll-record use-record" key={entry.value.id}>
+              <span className="roll-total use-record-icon">
+                {entry.value.item_kind === "rituais" ? <ScrollText /> : <Play />}
+              </span>
+              <div>
+                <h3>Uso: {entry.value.item_name}</h3>
+                <p>
+                  {entry.value.character_name} · {formatCosts(entry.value.costs)}
+                  {entry.value.quantity_used > 0 ? " · 1 unidade consumida" : ""}
+                </p>
+                <span className="roll-output">
+                  {entry.value.item_kind === "rituais"
+                    ? "Ritual utilizado"
+                    : entry.value.item_kind === "habilidades"
+                      ? "Poder utilizado"
+                      : "Consumível utilizado"}
+                </span>
+              </div>
+              <div className="roll-meta">
+                <Lock size={12} aria-label="Visível ao jogador e ao mestre" />
+                <time>
+                  {new Date(entry.value.created_at).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </div>
+            </article>
+          ),
+        )
       )}
     </div>
   );

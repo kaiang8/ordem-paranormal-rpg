@@ -38,3 +38,5 @@ use the editor.
 - Portrait reads must bind the file folder to its owner; campaign masters may read only matching portraits owned by characters in their campaigns, so editable portrait references cannot grant access to another user's files.
 - Automatic resource formulas and temporary-attribute rules stay in `src/lib/game.ts`; resource recalculation preserves the difference between current and maximum values and uses base attributes only.
 - Campaign masters change resources through the dedicated authenticated server function and service-role-only RPC; it atomically updates only `sheet.resources` after verifying campaign ownership, never the whole sheet.
+- Automatic defense is `10 + effective AGI + equipped-item defense bonuses + additional defense bonus`; keep its formula and equipment eligibility in `src/lib/game.ts`, with a manual mode for house rules.
+- Item use is owner-only and atomic in the service-role-only `use_character_item` RPC: validate resources, deduct PV/SAN/PE, decrement consumables and insert an owner-plus-campaign-master-only `item_uses` record in one transaction.

@@ -10,6 +10,11 @@ import {
   automaticMaximums,
   recalculateResources,
   effectiveAttribute,
+  automaticDefense,
+  applyAutomaticRules,
+  consumeItem,
+  canUseItem,
+  isEquipment,
 } from "@/lib/game";
 import { rollDice, validateExpression } from "@/lib/dice";
 describe("Regras da ficha", () => {
@@ -55,6 +60,79 @@ describe("Regras da ficha", () => {
     sheet.temporaryAttributes.FOR = -10;
     expect(effectiveAttribute(sheet, "FOR")).toBe(0);
   });
+  it("calcula defesa com Agilidade efetiva, equipamento em uso e bônus", () => {
+    const sheet = newSheet();
+    const weapon = exampleCharacter().sheet.items[0];
+    if (!weapon) throw new Error("Equipamento ausente");
+    sheet.items = [
+      {
+        ...weapon,
+        id: "armor",
+        name: "Colete leve",
+        kind: "inventario",
+        itemType: "equipment",
+        equipped: true,
+        defenseBonus: 3,
+      },
+    ];
+    sheet.defenseBonus = 2;
+    sheet.temporaryAttributes.AGI = 1;
+    expect(automaticDefense(sheet)).toBe(17);
+    expect(applyAutomaticRules({ ...sheet, defense: 0 }).defense).toBe(17);
+    sheet.items = sheet.items.map((item) => ({ ...item, equipped: false }));
+    expect(automaticDefense(sheet)).toBe(14);
+  });
+  it("não permite consumível ou item comum no painel de equipamentos", () => {
+    const weapon = exampleCharacter().sheet.items[0];
+    if (!weapon) throw new Error("Equipamento ausente");
+    expect(isEquipment({ ...weapon, itemType: "consumable", equipped: true })).toBe(false);
+    expect(isEquipment({ ...weapon, itemType: "common", equipped: true })).toBe(false);
+    expect(isEquipment({ ...weapon, itemType: "equipment", equipped: true })).toBe(true);
+  });
+  it("desconta PV, SAN e PE ao usar um ritual sem consumir unidades", () => {
+    const sheet = newSheet();
+    const weapon = exampleCharacter().sheet.items[0];
+    if (!weapon) throw new Error("Item ausente");
+    const ritual = {
+      ...weapon,
+      id: "ritual-cost",
+      kind: "rituais" as const,
+      itemType: "common" as const,
+      equipped: false,
+      cost: 3,
+      sanityCost: 2,
+      lifeCost: 1,
+    };
+    sheet.items = [ritual];
+    const used = consumeItem(sheet, ritual.id);
+    expect(used.resources.life.current).toBe(16);
+    expect(used.resources.sanity.current).toBe(14);
+    expect(used.resources.effort.current).toBe(1);
+    expect(used.items[0]?.quantity).toBe(ritual.quantity);
+    expect(canUseItem(used, ritual)).toBe(false);
+  });
+  it("consome uma unidade e bloqueia consumível esgotado", () => {
+    const sheet = newSheet();
+    const weapon = exampleCharacter().sheet.items[0];
+    if (!weapon) throw new Error("Item ausente");
+    const consumable = {
+      ...weapon,
+      id: "medkit",
+      kind: "inventario" as const,
+      itemType: "consumable" as const,
+      equipped: false,
+      cost: 1,
+      sanityCost: 0,
+      lifeCost: 0,
+      quantity: 2,
+    };
+    sheet.items = [consumable];
+    const used = consumeItem(sheet, consumable.id);
+    expect(used.items[0]?.quantity).toBe(1);
+    expect(used.resources.effort.current).toBe(3);
+    const empty = { ...consumable, quantity: 0 };
+    expect(canUseItem(used, empty)).toBe(false);
+  });
   it("preserva o modo de cálculo e os bônus temporários na exportação", () => {
     const c = exampleCharacter();
     c.sheet.autoResources = true;
@@ -70,18 +148,25 @@ describe("Regras da ficha", () => {
       id: "custom",
       name: "Ritual próprio",
       kind: "rituais",
+      itemType: "common",
+      equipped: false,
       expression: "4d8+2",
       description: "Efeito do grupo",
       critical: "",
       testAttribute: "INT",
       testBonus: 0,
+      defenseBonus: 0,
       cost: 3,
+      sanityCost: 2,
+      lifeCost: 1,
       quantity: 1,
       weight: 0,
     });
     const imported = decodeExport(exportCharacter(c));
     expect(imported.sheet.items.find((i) => i.id === "custom")?.expression).toBe("4d8+2");
     expect(imported.sheet.items.find((i) => i.id === "custom")?.cost).toBe(3);
+    expect(imported.sheet.items.find((i) => i.id === "custom")?.sanityCost).toBe(2);
+    expect(imported.sheet.items.find((i) => i.id === "custom")?.lifeCost).toBe(1);
   });
   it("permite modificar o teste de um ataque", () => {
     const c = exampleCharacter();

@@ -1,7 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { sheetSchema, type Character, type Campaign, type GameRoll } from "./game";
+import {
+  applyAutomaticRules,
+  sheetSchema,
+  type Character,
+  type Campaign,
+  type GameRoll,
+  type ItemUse,
+} from "./game";
 import { rollDice } from "./dice";
 const id = z.object({ id: z.uuid() });
 function check(error: { message: string } | null) {
@@ -15,7 +22,7 @@ function character(row: {
   sheet: unknown;
   updated_at: string;
 }): Character {
-  return { ...row, sheet: sheetSchema.parse(row.sheet) };
+  return { ...row, sheet: applyAutomaticRules(sheetSchema.parse(row.sheet)) };
 }
 export const listCharacters = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -90,6 +97,48 @@ export const saveCharacterResources = createServerFn({ method: "POST" })
     check(error);
     if (!row) throw new Error("Você não pode alterar os recursos desta ficha.");
     return character(row);
+  });
+export const useCharacterItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ character_id: z.uuid(), item_id: z.string().min(1).max(200) }).parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .rpc("use_character_item", {
+        actor_id: context.userId,
+        target_id: data.character_id,
+        requested_item_id: data.item_id,
+      })
+      .single();
+    if (error) {
+      if (error.message.includes("INSUFFICIENT_RESOURCES"))
+        throw new Error("PV, sanidade ou PE insuficientes para este uso.");
+      if (error.message.includes("EMPTY_CONSUMABLE"))
+        throw new Error("Este consumível acabou.");
+      if (error.message.includes("ITEM_NOT_USABLE"))
+        throw new Error("Este item não pode ser usado.");
+      throw new Error("Não foi possível usar este registro. Atualize a ficha e tente novamente.");
+    }
+    if (!row) throw new Error("Ficha não encontrada.");
+    return character(row);
+  });
+export const listItemUses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({ character_id: z.uuid().optional(), campaign_id: z.uuid().optional() })
+      .refine((x) => x.character_id || x.campaign_id)
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    let query = context.supabase.from("item_uses").select("*");
+    if (data.campaign_id) query = query.eq("campaign_id", data.campaign_id);
+    else if (data.character_id) query = query.eq("character_id", data.character_id);
+    const { data: rows, error } = await query.order("created_at", { ascending: false }).limit(60);
+    check(error);
+    return (rows ?? []) as unknown as ItemUse[];
   });
 export const deleteCharacter = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

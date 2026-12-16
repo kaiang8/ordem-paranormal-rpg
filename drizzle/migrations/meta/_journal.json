@@ -36,6 +36,13 @@
       "when": 1797387318609,
       "tag": "0004_master_resource_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797389016007,
+      "tag": "0005_item_usage_and_equipment_logs",
+      "breakpoints": true
     }
   ]
 }

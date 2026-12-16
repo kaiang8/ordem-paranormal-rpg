@@ -8,18 +8,29 @@ export const attributeNames = {
   VIG: "Vigor",
 };
 const integer = z.number().int();
-export const itemSchema = z.object({
+const itemFields = z.object({
   id: z.string(),
   name: z.string().min(1).max(120),
   kind: z.enum(["combate", "habilidades", "rituais", "inventario"]),
+  itemType: z.enum(["equipment", "consumable", "common"]).optional(),
+  equipped: z.boolean().default(false),
   expression: z.string().max(100),
   description: z.string().max(10000),
   critical: z.string().max(100),
   testAttribute: z.enum(attributes).default("AGI"),
   testBonus: integer.min(-99).max(99).default(0),
-  cost: z.number().min(0).max(999),
+  defenseBonus: integer.min(-99).max(99).default(0),
+  cost: integer.min(0).max(999),
+  sanityCost: integer.min(0).max(999).default(0),
+  lifeCost: integer.min(0).max(999).default(0),
   quantity: z.number().min(0).max(999),
   weight: z.number().min(0).max(999),
+});
+export const itemSchema = itemFields.transform((item) => {
+  const itemType = item.itemType ?? (item.kind === "combate" ? "equipment" : "common");
+  const equippable =
+    itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario");
+  return { ...item, itemType, equipped: equippable ? item.equipped : false };
 });
 export const skillSchema = z.object({
   name: z.string(),
@@ -48,6 +59,8 @@ export const sheetSchema = z.object({
   track: z.string().max(120),
   nex: integer.min(0).max(100),
   defense: integer.min(0).max(999),
+  autoDefense: z.boolean().default(true),
+  defenseBonus: integer.min(-99).max(999).default(0),
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
@@ -97,6 +110,20 @@ export type GameRoll = {
   expression: string;
   result: RollResult;
   audience: "all" | "private";
+  created_at: string;
+};
+export type ResourceCosts = { life: number; sanity: number; effort: number };
+export type ItemUse = {
+  id: string;
+  owner_id: string;
+  character_id: string;
+  campaign_id: string | null;
+  character_name: string;
+  item_id: string;
+  item_name: string;
+  item_kind: Item["kind"];
+  costs: ResourceCosts;
+  quantity_used: number;
   created_at: string;
 };
 export const skillDefaults: [string, Attribute][] = [
@@ -183,6 +210,67 @@ export function applyAutomaticResources(sheet: Sheet): Sheet {
 export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {
   return Math.max(0, sheet.attributes[attribute] + sheet.temporaryAttributes[attribute]);
 }
+export function isEquipment(item: Pick<Item, "kind" | "itemType">) {
+  return (
+    item.itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario")
+  );
+}
+export function isUsableItem(item: Pick<Item, "kind" | "itemType">) {
+  return item.kind === "habilidades" || item.kind === "rituais" || item.itemType === "consumable";
+}
+export function itemCosts(item: Pick<Item, "cost" | "sanityCost" | "lifeCost">): ResourceCosts {
+  return { life: item.lifeCost, sanity: item.sanityCost, effort: item.cost };
+}
+export function canUseItem(sheet: Sheet, item: Item) {
+  if (!isUsableItem(item)) return false;
+  if (item.itemType === "consumable" && item.quantity < 1) return false;
+  const costs = itemCosts(item);
+  return (
+    sheet.resources.life.current >= costs.life &&
+    sheet.resources.sanity.current >= costs.sanity &&
+    sheet.resources.effort.current >= costs.effort
+  );
+}
+export function consumeItem(sheet: Sheet, itemId: string): Sheet {
+  const item = sheet.items.find((candidate) => candidate.id === itemId);
+  if (!item || !canUseItem(sheet, item)) throw new Error("Este registro não pode ser usado agora.");
+  const costs = itemCosts(item);
+  return {
+    ...sheet,
+    resources: {
+      life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
+      sanity: {
+        ...sheet.resources.sanity,
+        current: sheet.resources.sanity.current - costs.sanity,
+      },
+      effort: {
+        ...sheet.resources.effort,
+        current: sheet.resources.effort.current - costs.effort,
+      },
+    },
+    items: sheet.items.map((candidate) =>
+      candidate.id === itemId && candidate.itemType === "consumable"
+        ? { ...candidate, quantity: candidate.quantity - 1 }
+        : candidate,
+    ),
+  };
+}
+export function automaticDefense(sheet: Sheet) {
+  const equipment = sheet.items.reduce(
+    (total, item) => total + (isEquipment(item) && item.equipped ? item.defenseBonus : 0),
+    0,
+  );
+  return Math.max(
+    0,
+    Math.min(999, 10 + effectiveAttribute(sheet, "AGI") + equipment + sheet.defenseBonus),
+  );
+}
+export function applyAutomaticRules(sheet: Sheet): Sheet {
+  const withResources = applyAutomaticResources(sheet);
+  return withResources.autoDefense
+    ? { ...withResources, defense: automaticDefense(withResources) }
+    : withResources;
+}
 export function newSheet(): Sheet {
   const sheet: Sheet = {
     player: "",
@@ -190,7 +278,9 @@ export function newSheet(): Sheet {
     className: "Especialista",
     track: "",
     nex: 5,
-    defense: 10,
+    defense: 11,
+    autoDefense: true,
+    defenseBonus: 0,
     movement: 9,
     portrait: "",
     notes: "",
@@ -231,6 +321,7 @@ export function exampleCharacter(): Character {
     effort: { current: 21, max: 28 },
   };
   sheet.defense = 18;
+  sheet.defenseBonus = 5;
   sheet.skills = sheet.skills.map((s) => ({
     ...s,
     training: ["Investigação", "Furtividade", "Pontaria", "Percepção", "Tecnologia"].includes(
@@ -244,12 +335,17 @@ export function exampleCharacter(): Character {
       id: "sample-1",
       name: "Revólver",
       kind: "combate",
+      itemType: "equipment",
+      equipped: true,
       expression: "2d6",
       critical: "19 / x3",
       testAttribute: "AGI",
       testBonus: 5,
+      defenseBonus: 0,
       description: "Alcance curto · Balístico",
       cost: 0,
+      sanityCost: 0,
+      lifeCost: 0,
       quantity: 1,
       weight: 1,
     },
@@ -257,12 +353,17 @@ export function exampleCharacter(): Character {
       id: "sample-2",
       name: "Punhal",
       kind: "combate",
+      itemType: "equipment",
+      equipped: false,
       expression: "1d4",
       critical: "x2",
       testAttribute: "FOR",
       testBonus: 0,
+      defenseBonus: 0,
       description: "Corpo a corpo · Perfuração",
       cost: 0,
+      sanityCost: 0,
+      lifeCost: 0,
       quantity: 1,
       weight: 1,
     },

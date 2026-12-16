@@ -907,6 +907,89 @@ progress::-moz-progress-bar {
   font-size: 14px;
   margin-left: 8px;
 }
+.equipment-hud {
+  margin-top: 25px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.equipment-hud .section-label {
+  margin-bottom: 12px;
+}
+.equipment-hud .section-label > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.equipment-empty {
+  padding: 17px;
+  border: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.7;
+  text-align: center;
+}
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+.equipment-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+}
+.equipment-card-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.equipment-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--primary);
+}
+.equipment-card-heading h3 {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.equipment-card-heading > div > span {
+  color: var(--muted-foreground);
+  font-size: 7px;
+  letter-spacing: 0.1em;
+}
+.equipment-card-heading button {
+  height: 28px;
+  padding-inline: 7px;
+  color: var(--muted-foreground);
+  font-size: 8px;
+}
+.equipment-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 15px;
+  margin-top: 13px;
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+.equipment-stats strong {
+  margin-left: 4px;
+  color: var(--effort);
+  font-weight: 500;
+}
+.equipment-card > p {
+  margin-top: 10px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .sheet-layout {
   display: grid;
   grid-template-columns: minmax(230px, 280px) minmax(270px, 330px) minmax(350px, 1fr);
@@ -1312,6 +1395,39 @@ input[type="number"]::-webkit-inner-spin-button {
   flex: 1;
   min-width: 0;
 }
+.item-header > .item-summary {
+  align-self: center;
+}
+.item-header > .item-actions {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.item-actions > button {
+  flex-shrink: 0;
+}
+.item-actions .item-use-button,
+.item-actions .item-equip-button {
+  width: auto;
+  height: 29px;
+  padding-inline: 9px;
+  font-size: 9px;
+}
+.item-actions .item-use-button {
+  color: var(--effort);
+  border-color: color-mix(in oklch, var(--effort) 35%, var(--border));
+}
+.item-actions .item-equip-button {
+  color: var(--sanity);
+}
+.item-actions .item-use-button svg,
+.item-actions .item-equip-button svg {
+  width: 13px;
+  height: 13px;
+}
 .item-header h3 {
   font-size: 12px;
   font-weight: 600;
@@ -1328,6 +1444,20 @@ input[type="number"]::-webkit-inner-spin-button {
 .item-header p strong {
   color: var(--effort);
   font-weight: 500;
+}
+.item-header p .item-kind {
+  color: var(--primary);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+.item-cost-editor {
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--secondary);
+}
+.item-cost-editor .editor-help {
+  margin-top: 0;
 }
 .item-header > button {
   width: 29px;
@@ -1412,6 +1542,13 @@ input[type="number"]::-webkit-inner-spin-button {
 .roll-record > div:nth-child(2) {
   min-width: 0;
   flex: 1;
+}
+.use-record-icon {
+  color: var(--sanity);
+}
+.use-record-icon svg {
+  width: 17px;
+  height: 17px;
 }
 .roll-record h3 {
   font-size: 11px;
@@ -1978,6 +2115,25 @@ input[type="number"]::-webkit-inner-spin-button {
   }
   .sheet-tabs button svg {
     width: 11px;
+  }
+  .equipment-grid {
+    grid-template-columns: 1fr;
+  }
+  .item-header {
+    flex-wrap: wrap;
+  }
+  .item-header > .item-summary {
+    align-self: center;
+  }
+  .item-header > .item-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    padding: 3px 5px 0 34px;
+  }
+  .item-actions .item-use-button,
+  .item-actions .item-equip-button {
+    height: 34px;
+    font-size: 10px;
   }
   .campaign-grid {
     grid-template-columns: 1fr;
