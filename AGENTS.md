@@ -40,3 +40,4 @@ use the editor.
 - Campaign masters change resources through the dedicated authenticated server function and service-role-only RPC; it atomically updates only `sheet.resources` after verifying campaign ownership, never the whole sheet.
 - Automatic defense is `10 + effective AGI + equipped-item defense bonuses + additional defense bonus`; keep its formula and equipment eligibility in `src/lib/game.ts`, with a manual mode for house rules.
 - Item use is owner-only and atomic in the service-role-only `use_character_item` RPC: validate resources, deduct PV/SAN/PE, decrement consumables and insert an owner-plus-campaign-master-only `item_uses` record in one transaction.
+- Campaign masters may roll attribute and skill tests for characters in their own campaigns through `createMasterRoll`, and adjust current PV/SAN/PE by a delta through `adjustCharacterResource`; both verify campaign ownership server-side and never touch other sheet fields.

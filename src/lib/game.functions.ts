@@ -1,9 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import {
   applyAutomaticRules,
   mergeOwnerSheet,
+  clampResource,
+  resourceKeys,
   sheetSchema,
   type Character,
   type Campaign,
@@ -413,4 +417,90 @@ export const regenerateCampaignInvite = createServerFn({ method: "POST" })
     check(error);
     if (!row) throw new Error("Só o mestre pode trocar o convite.");
     return row as Campaign;
+  });
+async function masterCharacter(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  characterId: string,
+) {
+  const { data: ch, error } = await supabase
+    .from("characters")
+    .select("id,name,sheet,campaign_id,campaigns!inner(owner_id)")
+    .eq("id", characterId)
+    .eq("campaigns.owner_id", userId)
+    .maybeSingle();
+  check(error);
+  if (!ch) throw new Error("Só o mestre da campanha pode fazer isso por esta ficha.");
+  return {
+    id: ch.id,
+    name: ch.name,
+    sheet: ch.sheet as unknown,
+    campaign_id: ch.campaign_id as string,
+  };
+}
+/** Ajuste rápido do mestre: soma (ou subtrai) de um recurso atual, sem passar do máximo. */
+export const adjustCharacterResource = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        id: z.uuid(),
+        key: z.enum(resourceKeys),
+        delta: z.number().int().min(-9999).max(9999),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const ch = await masterCharacter(context.supabase, context.userId, data.id);
+    const sheet = sheetSchema.parse(ch.sheet);
+    const target = sheet.resources[data.key];
+    const resources = {
+      ...sheet.resources,
+      [data.key]: { ...target, current: clampResource(target.current + data.delta, target.max) },
+    };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .rpc("update_character_resources", {
+        actor_id: context.userId,
+        target_id: data.id,
+        new_resources: JSON.parse(JSON.stringify(resources)),
+      })
+      .single();
+    check(error);
+    if (!row) throw new Error("Não foi possível ajustar este recurso.");
+    return character(row);
+  });
+/** Rolagem feita pelo mestre por um agente da campanha (atributo ou perícia). */
+export const createMasterRoll = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        character_id: z.uuid(),
+        label: z.string().min(1).max(120),
+        expression: z.string().max(100),
+        audience: z.enum(["all", "private"]),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const ch = await masterCharacter(context.supabase, context.userId, data.character_id);
+    const result = rollDice(data.expression);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .from("rolls")
+      .insert({
+        owner_id: context.userId,
+        character_id: ch.id,
+        campaign_id: ch.campaign_id,
+        character_name: ch.name,
+        label: `${data.label} (mestre)`,
+        expression: data.expression,
+        result,
+        audience: data.audience,
+      })
+      .select("*")
+      .single();
+    check(error);
+    return row as unknown as GameRoll;
   });

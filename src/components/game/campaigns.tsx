@@ -15,6 +15,7 @@ import {
   LogOut,
   RefreshCw,
   UserMinus,
+  LayoutDashboard,
 } from "lucide-react";
 import { EclipseMark } from "./eclipse-mark";
 import { toast } from "sonner";
@@ -279,6 +280,12 @@ export function CampaignPage({ id }: { id: string }) {
           </Button>
           {isMaster ? (
             <>
+              <Button asChild>
+                <Link to="/campanhas/$id/mesa" params={{ id }}>
+                  <LayoutDashboard />
+                  Mesa do mestre
+                </Link>
+              </Button>
               <Button variant="outline" onClick={openEdit}>
                 <Pencil />
                 Editar

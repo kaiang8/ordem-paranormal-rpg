@@ -1,0 +1,279 @@
+import { useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { ArrowUpRight, Dices, Footprints, Lock, Shield, Users } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { campaignQuery, itemUsesQuery, rollsQuery } from "@/lib/game.queries";
+import { adjustCharacterResource, createMasterRoll } from "@/lib/game.functions";
+import {
+  attributeExpression,
+  attributeNames,
+  attributes,
+  clampResource,
+  effectiveAttribute,
+  trainingLabel,
+  type Character,
+  type Sheet,
+} from "@/lib/game";
+import { isCutout } from "@/lib/images";
+import { EclipseMark } from "./eclipse-mark";
+import { RollHistory } from "./sheet";
+import { useGameRealtime } from "./realtime";
+import { useSession } from "./session";
+import { useSignedUrls } from "./signed-urls";
+type ResourceKey = keyof Sheet["resources"];
+const resourceRows: { key: ResourceKey; label: string }[] = [
+  { key: "life", label: "PV" },
+  { key: "sanity", label: "SAN" },
+  { key: "effort", label: "PE" },
+];
+type CampaignData = { characters: Character[] };
+export function MasterTablePage({ id }: { id: string }) {
+  const { data } = useSuspenseQuery(campaignQuery(id));
+  const { data: rolls } = useSuspenseQuery(rollsQuery({ campaign_id: id }));
+  const { data: uses } = useSuspenseQuery(itemUsesQuery({ campaign_id: id }));
+  const { user } = useSession();
+  useGameRealtime(id, user?.id ?? null);
+  const { campaign, characters, isMaster } = data;
+  const [audience, setAudience] = useState<"private" | "all">("private");
+  const portraits = useSignedUrls(characters.map((c) => c.sheet.portrait));
+  if (!isMaster)
+    return (
+      <main className="page-wrap">
+        <p className="text-muted-foreground">Só o mestre da campanha tem acesso à mesa.</p>
+        <Link to="/campanhas/$id" params={{ id }} className="text-primary text-sm">
+          ← Voltar para a campanha
+        </Link>
+      </main>
+    );
+  return (
+    <main className="page-wrap master-page">
+      <Link to="/campanhas/$id" params={{ id }} className="text-muted-foreground text-sm">
+        ← {campaign.name}
+      </Link>
+      <div className="page-heading mt-6">
+        <div>
+          <span className="eyebrow">MESA DO MESTRE</span>
+          <h1>{campaign.name}</h1>
+          <p>Ajuste recursos e role testes pelos agentes sem abrir cada ficha.</p>
+        </div>
+        <div className="master-audience" role="group" aria-label="Quem vê as suas rolagens">
+          <span>Suas rolagens:</span>
+          <Button
+            size="sm"
+            variant={audience === "private" ? "secondary" : "ghost"}
+            aria-pressed={audience === "private"}
+            onClick={() => setAudience("private")}
+          >
+            <Lock /> Só você
+          </Button>
+          <Button
+            size="sm"
+            variant={audience === "all" ? "secondary" : "ghost"}
+            aria-pressed={audience === "all"}
+            onClick={() => setAudience("all")}
+          >
+            <Users /> Todos
+          </Button>
+        </div>
+      </div>
+      <div className="master-layout">
+        <section className="master-agents" aria-label="Agentes da campanha">
+          {characters.length === 0 ? (
+            <div className="campaign-empty compact">
+              <EclipseMark size={40} />
+              <p>Nenhum agente vinculado ainda. Os jogadores vinculam pela própria ficha.</p>
+            </div>
+          ) : (
+            characters.map((c) => (
+              <AgentControl
+                key={c.id}
+                campaignId={id}
+                character={c}
+                portrait={portraits[c.sheet.portrait] ?? ""}
+                audience={audience}
+              />
+            ))
+          )}
+        </section>
+        <aside className="master-activity">
+          <div className="section-label">
+            <h2>Atividade</h2>
+            <span>ROLAGENS + USOS</span>
+          </div>
+          <RollHistory rolls={rolls} uses={uses} />
+        </aside>
+      </div>
+    </main>
+  );
+}
+export function AgentControl({
+  campaignId,
+  character,
+  portrait,
+  audience,
+}: {
+  campaignId: string;
+  character: Character;
+  portrait: string;
+  audience: "private" | "all";
+}) {
+  const s = character.sheet;
+  const qc = useQueryClient();
+  const adjust = useServerFn(adjustCharacterResource);
+  const roll = useServerFn(createMasterRoll);
+  const [pending, setPending] = useState<Record<ResourceKey, number>>({
+    life: 0,
+    sanity: 0,
+    effort: 0,
+  });
+  const queue = useRef(Promise.resolve());
+  const [skill, setSkill] = useState("");
+  const [rolling, setRolling] = useState(false);
+  function change(key: ResourceKey, delta: number) {
+    setPending((prev) => ({ ...prev, [key]: prev[key] + delta }));
+    queue.current = queue.current.then(async () => {
+      try {
+        const saved = await adjust({ data: { id: character.id, key, delta } });
+        qc.setQueryData(["campaign", campaignId], (old: CampaignData | undefined) =>
+          old
+            ? { ...old, characters: old.characters.map((c) => (c.id === saved.id ? saved : c)) }
+            : old,
+        );
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Não foi possível ajustar.");
+      } finally {
+        setPending((prev) => ({ ...prev, [key]: prev[key] - delta }));
+      }
+    });
+  }
+  async function doRoll(label: string, expression: string) {
+    setRolling(true);
+    try {
+      const result = await roll({
+        data: { character_id: character.id, label, expression, audience },
+      });
+      toast.success(`${character.name} · ${label}: ${result.result.total}`, {
+        description: result.result.output,
+      });
+      await qc.invalidateQueries({ queryKey: ["rolls"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível rolar.");
+    } finally {
+      setRolling(false);
+    }
+  }
+  const skills = [...s.skills].sort(
+    (a, b) => b.training - a.training || a.name.localeCompare(b.name, "pt-BR"),
+  );
+  const chosen = s.skills.find((entry) => entry.name === skill) ?? skills[0];
+  return (
+    <article className="master-card">
+      <header className="master-card-head">
+        <div className={`master-portrait ${portrait && isCutout(s.portrait) ? "cutout" : ""}`}>
+          {portrait ? <img src={portrait} alt="" /> : <EclipseMark size={34} />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3>{character.name}</h3>
+          <span>
+            {s.player || "Jogador"} · {s.className || "Sem classe"} · NEX {s.nex}%
+          </span>
+        </div>
+        <div className="master-stats">
+          <span title="Defesa">
+            <Shield size={13} /> {s.defense}
+          </span>
+          <span title="Deslocamento">
+            <Footprints size={13} /> {s.movement}m
+          </span>
+        </div>
+      </header>
+      <div className="master-resources">
+        {resourceRows.map(({ key, label }) => {
+          const value = clampResource(
+            s.resources[key].current + pending[key],
+            s.resources[key].max,
+          );
+          return (
+            <div key={key} className={`master-resource ${key}`}>
+              <span className="master-resource-label">{label}</span>
+              <progress value={value} max={Math.max(1, s.resources[key].max)} />
+              <strong>
+                {value}
+                <small>/{s.resources[key].max}</small>
+              </strong>
+              <div className="master-resource-buttons">
+                {[-5, -1, 1, 5].map((step) => (
+                  <Button
+                    key={step}
+                    size="sm"
+                    variant="outline"
+                    aria-label={`${label} ${step > 0 ? "+" : ""}${step} em ${character.name}`}
+                    onClick={() => change(key, step)}
+                  >
+                    {step > 0 ? `+${step}` : `−${-step}`}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="master-attributes" role="group" aria-label="Rolar atributo">
+        {attributes.map((key) => (
+          <button
+            type="button"
+            key={key}
+            className={`master-attribute attr-${key}`}
+            title={`Rolar ${attributeNames[key]}`}
+            disabled={rolling}
+            onClick={() =>
+              void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
+            }
+          >
+            <span>{key}</span>
+            <strong>{effectiveAttribute(s, key)}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="master-skill">
+        <label className="sr-only" htmlFor={`skill-${character.id}`}>
+          Perícia de {character.name}
+        </label>
+        <select
+          id={`skill-${character.id}`}
+          value={chosen?.name ?? ""}
+          onChange={(event) => setSkill(event.target.value)}
+        >
+          {skills.map((entry) => (
+            <option key={entry.name} value={entry.name}>
+              {entry.name} · {entry.attribute} · {trainingLabel(entry.training)}
+              {entry.bonus ? ` · bônus ${entry.bonus > 0 ? "+" : ""}${entry.bonus}` : ""}
+            </option>
+          ))}
+        </select>
+        <Button
+          size="sm"
+          disabled={rolling || !chosen}
+          onClick={() =>
+            chosen &&
+            void doRoll(
+              chosen.name,
+              attributeExpression(
+                effectiveAttribute(s, chosen.attribute),
+                chosen.training + chosen.bonus,
+              ),
+            )
+          }
+        >
+          <Dices /> Rolar
+        </Button>
+      </div>
+      <Link to="/personagens/$id" params={{ id: character.id }} className="master-open">
+        Abrir ficha completa <ArrowUpRight size={14} />
+      </Link>
+    </article>
+  );
+}

@@ -18,6 +18,7 @@ import { Route as AuthenticatedCampanhasRouteImport } from './routes/_authentica
 import { Route as AuthenticatedPersonagensRouteImport } from './routes/_authenticated/personagens'
 import { Route as AuthenticatedCampanhasIdRouteImport } from './routes/_authenticated/campanhas_.$id'
 import { Route as AuthenticatedPersonagensIdRouteImport } from './routes/_authenticated/personagens_.$id'
+import { Route as AuthenticatedCampanhasIdMesaRouteImport } from './routes/_authenticated/campanhas_.$id_.mesa'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -66,6 +67,12 @@ const AuthenticatedPersonagensIdRoute =
     path: '/personagens/$id',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedCampanhasIdMesaRoute =
+  AuthenticatedCampanhasIdMesaRouteImport.update({
+    id: '/campanhas_/$id_/mesa',
+    path: '/campanhas/$id/mesa',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -76,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/personagens': typeof AuthenticatedPersonagensRoute
   '/campanhas/$id': typeof AuthenticatedCampanhasIdRoute
   '/personagens/$id': typeof AuthenticatedPersonagensIdRoute
+  '/campanhas/$id/mesa': typeof AuthenticatedCampanhasIdMesaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -86,6 +94,7 @@ export interface FileRoutesByTo {
   '/personagens': typeof AuthenticatedPersonagensRoute
   '/campanhas/$id': typeof AuthenticatedCampanhasIdRoute
   '/personagens/$id': typeof AuthenticatedPersonagensIdRoute
+  '/campanhas/$id/mesa': typeof AuthenticatedCampanhasIdMesaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -98,6 +107,7 @@ export interface FileRoutesById {
   '/_authenticated/personagens': typeof AuthenticatedPersonagensRoute
   '/_authenticated/campanhas_/$id': typeof AuthenticatedCampanhasIdRoute
   '/_authenticated/personagens_/$id': typeof AuthenticatedPersonagensIdRoute
+  '/_authenticated/campanhas_/$id_/mesa': typeof AuthenticatedCampanhasIdMesaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -110,6 +120,7 @@ export interface FileRouteTypes {
     | '/personagens'
     | '/campanhas/$id'
     | '/personagens/$id'
+    | '/campanhas/$id/mesa'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -120,6 +131,7 @@ export interface FileRouteTypes {
     | '/personagens'
     | '/campanhas/$id'
     | '/personagens/$id'
+    | '/campanhas/$id/mesa'
   id:
     | '__root__'
     | '/'
@@ -131,6 +143,7 @@ export interface FileRouteTypes {
     | '/_authenticated/personagens'
     | '/_authenticated/campanhas_/$id'
     | '/_authenticated/personagens_/$id'
+    | '/_authenticated/campanhas_/$id_/mesa'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -206,6 +219,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPersonagensIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/campanhas_/$id_/mesa': {
+      id: '/_authenticated/campanhas_/$id_/mesa'
+      path: '/campanhas/$id/mesa'
+      fullPath: '/campanhas/$id/mesa'
+      preLoaderRoute: typeof AuthenticatedCampanhasIdMesaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -214,6 +234,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPersonagensRoute: typeof AuthenticatedPersonagensRoute
   AuthenticatedCampanhasIdRoute: typeof AuthenticatedCampanhasIdRoute
   AuthenticatedPersonagensIdRoute: typeof AuthenticatedPersonagensIdRoute
+  AuthenticatedCampanhasIdMesaRoute: typeof AuthenticatedCampanhasIdMesaRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -221,6 +242,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPersonagensRoute: AuthenticatedPersonagensRoute,
   AuthenticatedCampanhasIdRoute: AuthenticatedCampanhasIdRoute,
   AuthenticatedPersonagensIdRoute: AuthenticatedPersonagensIdRoute,
+  AuthenticatedCampanhasIdMesaRoute: AuthenticatedCampanhasIdMesaRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
