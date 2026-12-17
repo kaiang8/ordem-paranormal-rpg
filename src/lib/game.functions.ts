@@ -29,6 +29,55 @@ function character(row: {
 }): Character {
   return { ...row, sheet: applyAutomaticRules(sheetSchema.parse(row.sheet)) };
 }
+/** As anotações do agente são só do dono: nem o mestre nem os colegas as recebem. */
+function forViewer(ch: Character, viewerId: string): Character {
+  return ch.owner_id === viewerId ? ch : { ...ch, sheet: { ...ch.sheet, notes: "" } };
+}
+async function admin() {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+}
+/** Links temporários do retrato e das fotos de itens para quem não pode lê-los direto. */
+async function sharedImages(ch: Character) {
+  const paths = [ch.sheet.portrait, ...ch.sheet.items.map((item) => item.image)].filter(Boolean);
+  if (paths.length === 0) return { portrait: "", images: {} };
+  const { data } = await (await admin()).storage.from("portraits").createSignedUrls(paths, 3600);
+  const images: Record<string, string> = {};
+  for (const entry of data ?? [])
+    if (entry.path && entry.signedUrl) images[entry.path] = entry.signedUrl;
+  return { portrait: images[ch.sheet.portrait] ?? "", images };
+}
+/**
+ * Fichas dos colegas de campanha, só para leitura. Ficam de fora as fichas do mestre
+ * e as do próprio jogador (que ele já lê normalmente).
+ */
+async function teammates(campaignId: string, viewerId: string, onlyId?: string) {
+  const db = await admin();
+  const { data: campaign, error } = await db
+    .from("campaigns")
+    .select("id,owner_id")
+    .eq("id", campaignId)
+    .maybeSingle();
+  check(error);
+  if (!campaign) return [];
+  const { data: member, error: memberError } = await db
+    .from("campaign_members")
+    .select("user_id")
+    .eq("campaign_id", campaignId)
+    .eq("user_id", viewerId)
+    .maybeSingle();
+  check(memberError);
+  if (!member && campaign.owner_id !== viewerId) return [];
+  let query = db
+    .from("characters")
+    .select("*")
+    .eq("campaign_id", campaignId)
+    .neq("owner_id", campaign.owner_id)
+    .neq("owner_id", viewerId);
+  if (onlyId) query = query.eq("id", onlyId);
+  const { data: rows, error: rowsError } = await query.order("name").limit(100);
+  check(rowsError);
+  return (rows ?? []).map((row) => forViewer(character(row), viewerId));
+}
 export const listCharacters = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -49,10 +98,23 @@ export const getCharacter = createServerFn({ method: "POST" })
       .from("characters")
       .select("*")
       .eq("id", data.id)
-      .single();
+      .maybeSingle();
     check(error);
-    if (!row) throw new Error("Ficha não encontrada.");
-    return character(row);
+    if (row) return forViewer(character(row), context.userId);
+    // Colega de campanha: leitura pelo servidor, depois de conferir que ele está na campanha.
+    const { data: target, error: targetError } = await (
+      await admin()
+    )
+      .from("characters")
+      .select("campaign_id")
+      .eq("id", data.id)
+      .maybeSingle();
+    check(targetError);
+    const [shared] = target?.campaign_id
+      ? await teammates(target.campaign_id, context.userId, data.id)
+      : [];
+    if (!shared) throw new Error("Ficha não encontrada.");
+    return { ...shared, shared: await sharedImages(shared) };
   });
 export const saveCharacter = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -250,10 +312,15 @@ export const getCampaign = createServerFn({ method: "POST" })
       .order("name")
       .limit(100);
     check(ce);
+    const isMaster = campaign.owner_id === context.userId;
+    const team = isMaster ? [] : await teammates(data.id, context.userId);
     return {
       campaign: campaign as Campaign,
-      characters: (chars ?? []).map(character),
-      isMaster: campaign.owner_id === context.userId,
+      characters: (chars ?? []).map((row) => forViewer(character(row), context.userId)),
+      teammates: await Promise.all(
+        team.map(async (ch) => ({ ...ch, shared: await sharedImages(ch) })),
+      ),
+      isMaster,
     };
   });
 export const listRolls = createServerFn({ method: "POST" })
@@ -479,13 +546,20 @@ export const createMasterRoll = createServerFn({ method: "POST" })
         character_id: z.uuid(),
         label: z.string().min(1).max(120),
         expression: z.string().max(100),
-        audience: z.enum(["all", "private"]),
       })
       .parse(input),
   )
   .handler(async ({ context, data }) => {
     const ch = await masterCharacter(context.supabase, context.userId, data.character_id);
     const result = rollDice(data.expression);
+    // Na ficha de um jogador a rolagem do mestre é pública e identificada;
+    // nas fichas do próprio mestre ela continua secreta.
+    const { data: owner } = await context.supabase
+      .from("characters")
+      .select("owner_id")
+      .eq("id", ch.id)
+      .single();
+    const own = owner?.owner_id === context.userId;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: row, error } = await supabaseAdmin
       .from("rolls")
@@ -494,10 +568,10 @@ export const createMasterRoll = createServerFn({ method: "POST" })
         character_id: ch.id,
         campaign_id: ch.campaign_id,
         character_name: ch.name,
-        label: `${data.label} (mestre)`,
+        label: own ? data.label : `${data.label} (rolado pelo mestre)`,
         expression: data.expression,
         result,
-        audience: data.audience,
+        audience: own ? "private" : "all",
       })
       .select("*")
       .single();

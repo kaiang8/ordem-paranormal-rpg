@@ -16,6 +16,7 @@ import {
   RefreshCw,
   UserMinus,
   LayoutDashboard,
+  Eye,
 } from "lucide-react";
 import { EclipseMark } from "./eclipse-mark";
 import { toast } from "sonner";
@@ -166,7 +167,7 @@ export function CampaignPage({ id }: { id: string }) {
   const { data: uses } = useSuspenseQuery(itemUsesQuery({ campaign_id: id }));
   const { user } = useSession();
   useGameRealtime(id, user?.id ?? null);
-  const { campaign, characters, isMaster } = data;
+  const { campaign, characters, isMaster, teammates } = data;
   const [action, setAction] = useState<CampaignAction | null>(null);
   const [name, setName] = useState(campaign.name);
   const [description, setDescription] = useState(campaign.description);
@@ -371,12 +372,53 @@ export function CampaignPage({ id }: { id: string }) {
               </div>
             ))
           )}
+          {!isMaster && (
+            <>
+              <div className="section-label mt-8">
+                <h2>Agentes da equipe</h2>
+                <span>{teammates.length}</span>
+              </div>
+              {teammates.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  Nenhum colega vinculou um agente a esta campanha ainda.
+                </p>
+              ) : (
+                teammates.map((c) => (
+                  <Link
+                    key={c.id}
+                    to="/personagens/$id"
+                    params={{ id: c.id }}
+                    className="campaign-agent"
+                  >
+                    <div>
+                      <h3>{c.name}</h3>
+                      <span>
+                        {c.sheet.player || "Jogador"} · {c.sheet.className} · NEX {c.sheet.nex}%
+                      </span>
+                    </div>
+                    <div className="campaign-resources">
+                      <span className="text-life">
+                        PV {c.sheet.resources.life.current}/{c.sheet.resources.life.max}
+                      </span>
+                      <span className="text-sanity">
+                        SAN {c.sheet.resources.sanity.current}/{c.sheet.resources.sanity.max}
+                      </span>
+                      <span className="text-effort">
+                        PE {c.sheet.resources.effort.current}/{c.sheet.resources.effort.max}
+                      </span>
+                    </div>
+                    <Eye size={17} aria-label="Só leitura" />
+                  </Link>
+                ))
+              )}
+            </>
+          )}
           <div className="archive-note">
             <Shield size={16} />
             <span>
               {isMaster
                 ? "Você ajusta PV, SAN e PE; o dono gerencia os demais dados da ficha."
-                : "Cada jogador mantém sua própria ficha."}
+                : "Você vê as fichas da equipe, mas só altera a sua. Testes nas fichas dos colegas não são registrados."}
             </span>
           </div>
         </section>

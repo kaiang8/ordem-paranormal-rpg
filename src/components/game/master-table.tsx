@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowUpRight, Dices, Footprints, Lock, Shield, Users } from "lucide-react";
+import { ArrowUpRight, Dices, Footprints, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { campaignQuery, itemUsesQuery, rollsQuery } from "@/lib/game.queries";
@@ -40,7 +40,6 @@ export function MasterTablePage({ id }: { id: string }) {
   const { user } = useSession();
   useGameRealtime(id, user?.id ?? null);
   const { campaign, characters, isMaster } = data;
-  const [audience, setAudience] = useState<"private" | "all">("private");
   const portraits = useSignedUrls(characters.map((c) => c.sheet.portrait));
   if (!isMaster)
     return (
@@ -62,25 +61,10 @@ export function MasterTablePage({ id }: { id: string }) {
           <h1>{campaign.name}</h1>
           <p>Ajuste recursos e role testes pelos agentes sem abrir cada ficha.</p>
         </div>
-        <div className="master-audience" role="group" aria-label="Quem vê as suas rolagens">
-          <span>Suas rolagens:</span>
-          <Button
-            size="sm"
-            variant={audience === "private" ? "secondary" : "ghost"}
-            aria-pressed={audience === "private"}
-            onClick={() => setAudience("private")}
-          >
-            <Lock /> Só você
-          </Button>
-          <Button
-            size="sm"
-            variant={audience === "all" ? "secondary" : "ghost"}
-            aria-pressed={audience === "all"}
-            onClick={() => setAudience("all")}
-          >
-            <Users /> Todos
-          </Button>
-        </div>
+        <p className="master-audience">
+          Rolagens nas fichas dos jogadores aparecem para todos, marcadas como do mestre. Nas suas
+          próprias fichas elas ficam em segredo.
+        </p>
       </div>
       <div className="master-layout">
         <section className="master-agents" aria-label="Agentes da campanha">
@@ -96,7 +80,6 @@ export function MasterTablePage({ id }: { id: string }) {
                 campaignId={id}
                 character={c}
                 portrait={portraits[c.sheet.portrait] ?? ""}
-                audience={audience}
               />
             ))
           )}
@@ -116,12 +99,10 @@ export function AgentControl({
   campaignId,
   character,
   portrait,
-  audience,
 }: {
   campaignId: string;
   character: Character;
   portrait: string;
-  audience: "private" | "all";
 }) {
   const s = character.sheet;
   const qc = useQueryClient();
@@ -158,7 +139,7 @@ export function AgentControl({
     const handle = dice.begin(`${character.name} · ${label}`, expression, bonuses);
     try {
       const result = await roll({
-        data: { character_id: character.id, label, expression, audience },
+        data: { character_id: character.id, label, expression },
       });
       void handle.finish(result.result);
       await qc.invalidateQueries({ queryKey: ["rolls"] });

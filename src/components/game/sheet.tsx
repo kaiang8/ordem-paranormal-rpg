@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
   Download,
+  Eye,
   Pencil,
   Plus,
   Minus,
@@ -59,6 +60,7 @@ import {
   saveCharacterResources,
   deleteCharacter,
   createRoll,
+  createMasterRoll,
   useCharacterItem,
 } from "@/lib/game.functions";
 import {
@@ -144,6 +146,9 @@ function CharacterSheet({
     !!user &&
     campaigns.some((campaign) => campaign.id === ch.campaign_id && campaign.owner_id === user.id);
   const resourceEditable = editable || master;
+  /** Colega de campanha: vê a ficha, não altera nada e rola só testes não registrados. */
+  const viewer = !example && !editable && !master;
+  const masterRoll = useServerFn(createMasterRoll);
   const save = useServerFn(saveCharacter);
   const saveResources = useServerFn(saveCharacterResources);
   const remove = useServerFn(deleteCharacter);
@@ -261,6 +266,10 @@ function CharacterSheet({
   }, [initial]);
   useEffect(() => {
     let active = true;
+    if (ch.shared) {
+      setPortrait(ch.shared.portrait);
+      return;
+    }
     if (!ch.sheet.portrait) {
       setPortrait("");
       return;
@@ -274,7 +283,7 @@ function CharacterSheet({
     return () => {
       active = false;
     };
-  }, [ch.sheet.portrait]);
+  }, [ch.sheet.portrait, ch.shared]);
   function patchSheet(patch: Partial<Sheet>) {
     setCh((prev) => ({
       ...prev,
@@ -305,8 +314,14 @@ function CharacterSheet({
     try {
       validateExpression(exp);
       setRolling(true);
-      handle = dice.begin(label, exp, bonuses);
-      if (example) {
+      handle = dice.begin(viewer ? `${label} · teste, não registrado` : label, exp, bonuses);
+      if (viewer) {
+        void handle.finish(rollDice(exp));
+      } else if (master && !editable) {
+        const result = await masterRoll({ data: { character_id: ch.id, label, expression: exp } });
+        void handle.finish(result.result);
+        await qc.invalidateQueries({ queryKey: ["rolls"] });
+      } else if (example) {
         const result = rollDice(exp);
         void handle.finish(result);
         setExampleRolls((prev) =>
@@ -491,7 +506,10 @@ function CharacterSheet({
     }
   }
   const s = ch.sheet;
-  const itemImages = useSignedUrls([...s.items.map((entry) => entry.image), item?.image ?? ""]);
+  const signedImages = useSignedUrls(
+    ch.shared ? [] : [...s.items.map((entry) => entry.image), item?.image ?? ""],
+  );
+  const itemImages = ch.shared ? ch.shared.images : signedImages;
   const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
   const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
   const effortLimit = effortLimitPerTurn(s);
@@ -528,7 +546,7 @@ function CharacterSheet({
     { id: "habilidades", label: "Poderes", icon: Sparkles },
     { id: "rituais", label: "Rituais", icon: ScrollText },
     { id: "inventario", label: "Inventário", icon: Package },
-    { id: "descricao", label: "Descrição", icon: BookOpen },
+    ...(editable ? [{ id: "descricao" as const, label: "Descrição", icon: BookOpen }] : []),
   ] as const;
   return (
     <main className="sheet-page">
@@ -562,17 +580,32 @@ function CharacterSheet({
               <RotateCcw />
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Exportar ficha"
-            aria-label="Exportar ficha"
-            onClick={download}
-          >
-            <Download />
-          </Button>
+          {editable && (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Exportar ficha"
+              aria-label="Exportar ficha"
+              onClick={download}
+            >
+              <Download />
+            </Button>
+          )}
         </div>
       </div>
+      {viewer && (
+        <p className="viewer-note">
+          <Eye size={14} />
+          Ficha de um colega: só leitura. Testes que você rolar aqui não são registrados.
+        </p>
+      )}
+      {master && !editable && (
+        <p className="viewer-note">
+          <Eye size={14} />
+          Você é o mestre: pode ajustar PV, SAN e PE. Suas rolagens nesta ficha aparecem para todos,
+          marcadas como do mestre. As anotações do agente são só do dono.
+        </p>
+      )}
       <section className="sheet-identity">
         <div
           className={`portrait ${portrait && isCutout(s.portrait) ? "cutout" : ""} ${portrait ? "has-image" : ""}`}
@@ -708,7 +741,7 @@ function CharacterSheet({
                 style={{ left: `${left}%`, top: `${top}%` }}
                 title={`Rolar ${attributeNames[key]}`}
                 aria-label={`Rolar ${attributeNames[key]}: ${effectiveAttribute(s, key)}`}
-                disabled={rolling || !editable}
+                disabled={rolling}
                 onClick={() =>
                   void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
                 }
@@ -913,7 +946,7 @@ function CharacterSheet({
                     variant="ghost"
                     className="skill-roll"
                     title={`Rolar ${skill.name}`}
-                    disabled={!editable || rolling}
+                    disabled={rolling}
                     onClick={() =>
                       void doRoll(
                         `${skill.name} (${skill.attribute})`,
@@ -1161,7 +1194,7 @@ function CharacterSheet({
                             size="icon"
                             title={`Teste de ataque ${i.name}`}
                             aria-label={`Teste de ataque ${i.name}`}
-                            disabled={!editable || rolling}
+                            disabled={rolling}
                             onClick={() =>
                               void doRoll(
                                 `Ataque: ${i.name} (${i.testAttribute})`,
@@ -1184,7 +1217,7 @@ function CharacterSheet({
                             size="icon"
                             title={`Rolar ${i.name}`}
                             aria-label={`Rolar ${i.name}`}
-                            disabled={!editable || rolling}
+                            disabled={rolling}
                             onClick={() => void doRoll(i.name, i.expression)}
                           >
                             <Dices />
@@ -1229,28 +1262,27 @@ function CharacterSheet({
                 onChange={(e) => setExpression(e.target.value)}
                 placeholder="2d6+3"
               />
-              <Button
-                disabled={rolling || !editable}
-                onClick={() => void doRoll("Rolagem livre", expression)}
-              >
+              <Button disabled={rolling} onClick={() => void doRoll("Rolagem livre", expression)}>
                 {rolling ? <LoaderCircle className="animate-spin" /> : <Dices />}Rolar
               </Button>
             </div>
             <DiceToggle />
-            <Choice
-              label="Visibilidade da próxima rolagem"
-              value={audience}
-              disabled={!ch.campaign_id}
-              onChange={(v) => setAudience(v === "all" ? "all" : "private")}
-              options={
-                ch.campaign_id
-                  ? [
-                      { value: "private", label: "Só eu e o mestre" },
-                      { value: "all", label: "Todos da campanha" },
-                    ]
-                  : [{ value: "private", label: "Somente eu" }]
-              }
-            />
+            {editable && (
+              <Choice
+                label="Visibilidade da próxima rolagem"
+                value={audience}
+                disabled={!ch.campaign_id}
+                onChange={(v) => setAudience(v === "all" ? "all" : "private")}
+                options={
+                  ch.campaign_id
+                    ? [
+                        { value: "private", label: "Só eu e o mestre" },
+                        { value: "all", label: "Todos da campanha" },
+                      ]
+                    : [{ value: "private", label: "Somente eu" }]
+                }
+              />
+            )}
             <div className="roll-history-title">
               <span>HISTÓRICO DE ROLAGENS E USOS</span>
               <span>{example ? "PRÉVIA" : "REGISTRO SEGURO"}</span>

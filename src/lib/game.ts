@@ -92,6 +92,8 @@ export type Character = {
   name: string;
   sheet: Sheet;
   updated_at: string;
+  /** Só para quem vê a ficha de um colega: links temporários das imagens, gerados pelo servidor. */
+  shared?: { portrait: string; images: Record<string, string> };
 };
 export type Campaign = {
   id: string;
