@@ -23,6 +23,7 @@ import { RollHistory } from "./sheet";
 import { useGameRealtime } from "./realtime";
 import { useSession } from "./session";
 import { useSignedUrls } from "./signed-urls";
+import { useDiceRoll } from "./dice-overlay";
 type ResourceKey = keyof Sheet["resources"];
 const resourceRows: { key: ResourceKey; label: string }[] = [
   { key: "life", label: "PV" },
@@ -124,6 +125,7 @@ export function AgentControl({
   const qc = useQueryClient();
   const adjust = useServerFn(adjustCharacterResource);
   const roll = useServerFn(createMasterRoll);
+  const dice = useDiceRoll();
   const [pending, setPending] = useState<Record<ResourceKey, number>>({
     life: 0,
     sanity: 0,
@@ -151,15 +153,15 @@ export function AgentControl({
   }
   async function doRoll(label: string, expression: string) {
     setRolling(true);
+    const handle = dice.begin(`${character.name} · ${label}`, expression);
     try {
       const result = await roll({
         data: { character_id: character.id, label, expression, audience },
       });
-      toast.success(`${character.name} · ${label}: ${result.result.total}`, {
-        description: result.result.output,
-      });
+      void handle.finish(result.result);
       await qc.invalidateQueries({ queryKey: ["rolls"] });
     } catch (e) {
+      handle.cancel();
       toast.error(e instanceof Error ? e.message : "Não foi possível rolar.");
     } finally {
       setRolling(false);

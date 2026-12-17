@@ -2947,3 +2947,161 @@ h1,
     justify-content: flex-end;
   }
 }
+
+/* ===== Dados animados ===== */
+.dice-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+.dice-toggle legend {
+  float: left;
+  margin-right: 4px;
+  color: var(--muted-foreground);
+}
+.dice-toggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.dice-toggle input {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1px solid var(--muted-foreground);
+  border-radius: 2px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.dice-toggle input:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+.dice-toggle input:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid var(--primary-foreground);
+  border-bottom: 2px solid var(--primary-foreground);
+  transform: translateY(-1px) rotate(-45deg);
+}
+.dice-toggle input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.dice-toggle small {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.dice-toggle.compact {
+  margin: 0 8px 0 0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .dice-toggle.compact {
+    display: none;
+  }
+}
+.dice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 9vh;
+}
+.dice-overlay.\33 d {
+  background: radial-gradient(ellipse 60% 50% at 50% 48%, oklch(0.1 0.01 70 / 0.55), transparent 75%);
+  animation: dice-fade 0.2s ease-out;
+}
+.dice-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dice-result {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 190px;
+  padding: 14px 26px 16px;
+  border: 1px solid color-mix(in oklch, var(--primary) 70%, transparent);
+  background: oklch(0.15 0.008 75 / 0.94);
+  box-shadow:
+    0 0 40px oklch(0.76 0.14 72 / 0.22),
+    var(--shadow-modal);
+  color: var(--foreground);
+  cursor: pointer;
+  animation: dice-pop 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.dice-overlay.light {
+  place-items: center;
+}
+.dice-result-label {
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.dice-result strong {
+  font-family: var(--font-mono);
+  font-size: 46px;
+  line-height: 1;
+  color: var(--primary);
+}
+.dice-result-dice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.dice-result-dice > span {
+  min-width: 26px;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  text-align: center;
+}
+.dice-result-dice > span.dropped {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.dice-result-dice em {
+  font-style: normal;
+  color: var(--muted-foreground);
+  align-self: center;
+}
+@keyframes dice-pop {
+  from {
+    transform: translateY(10px) scale(0.92);
+    opacity: 0;
+  }
+}
+@keyframes dice-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dice-result,
+  .dice-overlay.\33 d {
+    animation: none;
+  }
+}

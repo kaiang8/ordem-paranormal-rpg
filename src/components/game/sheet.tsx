@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { EclipseMark } from "./eclipse-mark";
 import { SkillBadge } from "./skill-icons";
+import { DiceToggle, useDiceRoll } from "./dice-overlay";
 import sealArt from "@/assets/attribute-seal.webp";
 import { ImageCropDialog, portraitShapes, itemShapes } from "./image-crop";
 import { useSignedUrls } from "./signed-urls";
@@ -147,6 +148,7 @@ function CharacterSheet({
   const useItem = useServerFn(useCharacterItem);
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const dice = useDiceRoll();
   const baseline = useRef(JSON.stringify(initial));
   const latest = useRef(ch);
   latest.current = ch;
@@ -296,10 +298,14 @@ function CharacterSheet({
     }
   }
   async function doRoll(label: string, exp: string) {
+    let handle: ReturnType<typeof dice.begin> | null = null;
     try {
       validateExpression(exp);
       setRolling(true);
+      handle = dice.begin(label, exp);
       if (example) {
+        const result = rollDice(exp);
+        void handle.finish(result);
         setExampleRolls((prev) =>
           [
             {
@@ -310,7 +316,7 @@ function CharacterSheet({
               character_name: ch.name,
               label,
               expression: exp,
-              result: rollDice(exp),
+              result,
               audience: "private" as const,
               created_at: new Date().toISOString(),
             },
@@ -321,10 +327,11 @@ function CharacterSheet({
         const result = await roll({
           data: { character_id: ch.id, label, expression: exp, audience },
         });
+        void handle.finish(result.result);
         await qc.invalidateQueries({ queryKey: ["rolls"] });
-        toast.success(`${label}: ${result.result.total}`);
       }
     } catch (e) {
+      handle?.cancel();
       toast.error(e instanceof Error ? e.message : "Não foi possível rolar.");
     } finally {
       setRolling(false);
@@ -1190,6 +1197,7 @@ function CharacterSheet({
                 {rolling ? <LoaderCircle className="animate-spin" /> : <Dices />}Rolar
               </Button>
             </div>
+            <DiceToggle />
             <Choice
               label="Visibilidade da próxima rolagem"
               value={audience}
