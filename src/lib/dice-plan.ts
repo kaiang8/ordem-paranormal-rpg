@@ -43,3 +43,10 @@ export function flatModifier(expression: string) {
     0,
   );
 }
+/** 20 natural ou 1 natural no d20 que vale (os descartados não contam). */
+export function criticalOf(dice: ShownDie[]): "success" | "failure" | null {
+  const kept = dice.filter((die) => die.sides === 20 && !die.dropped);
+  if (kept.some((die) => die.value === 20)) return "success";
+  if (kept.some((die) => die.value === 1)) return "failure";
+  return null;
+}

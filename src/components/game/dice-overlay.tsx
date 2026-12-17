@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   canAnimate3d,
+  criticalOf,
   diceFromOutput,
   diceGroups,
   flatModifier,
@@ -199,7 +200,7 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
               if (counter.current !== id) return;
               setShown((current) => (current?.id === id ? { ...current, step } : current));
             }
-            hideLater(created ? 2200 : 2400);
+            hideLater((created ? 2200 : 2400) + (criticalOf(dice) ? 900 : 0));
           });
         },
         cancel() {
@@ -218,18 +219,22 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
     ? diceTotal + shown.bonuses.slice(0, shown.step).reduce((sum, bonus) => sum + bonus.value, 0)
     : 0;
   const finished = !!shown && shown.step >= shown.bonuses.length;
+  const critical = shown?.dice ? criticalOf(shown.dice) : null;
   return (
     <DiceContext.Provider value={{ begin }}>
       {children}
       {shown && (
-        <div className={`dice-overlay ${shown.mode}`} aria-live="polite">
+        <div
+          className={`dice-overlay ${shown.mode} ${shown.settled && critical ? `crit-${critical}` : ""}`}
+          aria-live="polite"
+        >
           {shown.mode === "3d" && (
             <canvas ref={canvas} className="dice-canvas" aria-hidden="true" />
           )}
           {shown.result && shown.settled && (
             <button
               type="button"
-              className="dice-result"
+              className={`dice-result ${critical ? `crit-${critical}` : ""}`}
               onClick={() => {
                 stage.current?.dispose();
                 stage.current = null;
@@ -237,6 +242,11 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
               }}
               title="Fechar"
             >
+              {critical && (
+                <span className="dice-crit-banner">
+                  {critical === "success" ? "Sucesso crítico!" : "Falha crítica"}
+                </span>
+              )}
               <span className="dice-result-label">{shown.label}</span>
               <strong key={shownTotal} className={`dice-total ${finished ? "final" : ""}`}>
                 {shownTotal}

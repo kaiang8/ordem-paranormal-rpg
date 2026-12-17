@@ -22,3 +22,17 @@ describe("Plano da animação dos dados", () => {
     expect(canAnimate3d(diceGroups("20d6"))).toBe(false);
   });
 });
+describe("Críticos", () => {
+  it("só conta o d20 que vale", async () => {
+    const { criticalOf } = await import("@/lib/dice-plan");
+    expect(criticalOf([{ sides: 20, value: 20, dropped: false }])).toBe("success");
+    expect(
+      criticalOf([
+        { sides: 20, value: 20, dropped: true },
+        { sides: 20, value: 7, dropped: false },
+      ]),
+    ).toBeNull();
+    expect(criticalOf([{ sides: 20, value: 1, dropped: false }])).toBe("failure");
+    expect(criticalOf([{ sides: 6, value: 1, dropped: false }])).toBeNull();
+  });
+});

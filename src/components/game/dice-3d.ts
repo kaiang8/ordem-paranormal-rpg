@@ -234,6 +234,8 @@ type Die = {
   target?: THREE.Quaternion;
   settleFrom?: THREE.Quaternion;
   dropped?: boolean;
+  /** 20 natural (dourado) ou 1 natural (vermelho) no d20 que vale. */
+  tone?: "gold" | "red" | undefined;
 };
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -342,6 +344,12 @@ export class DiceStage {
         const shown = values[index];
         const value = shown && shown.sides === die.sides ? shown.value : 1;
         die.dropped = shown?.dropped ?? false;
+        die.tone =
+          die.sides === 20 && !die.dropped && value === 20
+            ? "gold"
+            : die.sides === 20 && !die.dropped && value === 1
+              ? "red"
+              : undefined;
         const face = model(die.sides).faces[Math.max(0, Math.min(die.sides - 1, value - 1))]!;
         const toward = this.camera.position.clone().sub(die.rest).normalize();
         const cameraUp = v(0, 1, 0).applyQuaternion(this.camera.quaternion);
@@ -384,12 +392,24 @@ export class DiceStage {
       if (s >= 1 && die.target) {
         die.mesh.quaternion.copy(die.target);
         die.mesh.position.copy(die.rest);
-        const glow = die.dropped ? 0 : 0.08 + Math.sin(this.elapsed * 4) * 0.03;
+        const pulse = Math.sin(this.elapsed * (die.tone ? 7 : 4));
+        const glow = die.dropped ? 0 : die.tone ? 0.45 + pulse * 0.2 : 0.08 + pulse * 0.03;
+        const edges = die.edges.material as THREE.LineBasicMaterial;
         for (const material of die.materials) {
           material.opacity = die.dropped ? 0.38 : 1;
           material.emissiveIntensity = glow;
+          if (die.tone === "gold") material.emissive.setHex(0xffc94d);
+          if (die.tone === "red") material.emissive.setHex(0xd8322a);
         }
-        (die.edges.material as THREE.LineBasicMaterial).opacity = die.dropped ? 0.15 : 0.9;
+        edges.opacity = die.dropped ? 0.15 : 0.9;
+        if (die.tone === "gold") edges.color.setHex(0xffe08a);
+        if (die.tone === "red") edges.color.setHex(0xff5a4a);
+        // Pequeno pulo de comemoração (ou tremida no 1) depois de assentar.
+        const after = this.elapsed - this.settleStart - 0.95;
+        if (die.tone === "gold" && after < 0.6)
+          die.mesh.position.z = Math.sin((after / 0.6) * Math.PI) * 1.4;
+        if (die.tone === "red" && after < 0.5)
+          die.mesh.position.x = die.rest.x + Math.sin(after * 60) * 0.12 * (1 - after / 0.5);
       }
     }
     if (s >= 1 && this.settleDone) {
