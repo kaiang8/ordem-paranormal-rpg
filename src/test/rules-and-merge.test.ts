@@ -91,6 +91,7 @@ describe("Regras do livro", () => {
       lifeCost: 0,
       quantity,
       weight,
+      image: "",
     });
     expect(
       carriedLoad({

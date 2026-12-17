@@ -28,6 +28,7 @@ import {
 } from "@/lib/game";
 import { saveCharacter } from "@/lib/game.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { isCutout } from "@/lib/images";
 import scenery from "@/assets/observatory.asset.json";
 import { Field, Choice } from "./fields";
 import { useSession } from "./session";
@@ -258,7 +259,11 @@ function AgentCard({
     <>
       <div className="agent-cover">
         {portrait ? (
-          <img src={portrait} alt={`Retrato de ${character.name}`} className="agent-portrait" />
+          <img
+            src={portrait}
+            alt={`Retrato de ${character.name}`}
+            className={`agent-portrait ${isCutout(sheet.portrait) ? "cutout" : ""}`}
+          />
         ) : (
           <img src={scenery.url} alt="" />
         )}

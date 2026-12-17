@@ -25,6 +25,7 @@ const itemFields = z.object({
   lifeCost: integer.min(0).max(999).default(0),
   quantity: z.number().min(0).max(999),
   weight: z.number().min(0).max(999),
+  image: z.string().max(500).default(""),
 });
 export const itemSchema = itemFields.transform((item) => {
   const itemType = item.itemType ?? (item.kind === "combate" ? "equipment" : "common");
@@ -411,6 +412,7 @@ export function exampleCharacter(): Character {
       lifeCost: 0,
       quantity: 1,
       weight: 1,
+      image: "",
     },
     {
       id: "sample-2",
@@ -429,6 +431,7 @@ export function exampleCharacter(): Character {
       lifeCost: 0,
       quantity: 1,
       weight: 1,
+      image: "",
     },
   ];
   return {
@@ -471,7 +474,14 @@ export function exportCharacter(character: Character) {
   return {
     format: "limiar-sheet",
     version: 1,
-    character: { name: character.name, sheet: { ...character.sheet, portrait: "" } },
+    character: {
+      name: character.name,
+      sheet: {
+        ...character.sheet,
+        portrait: "",
+        items: character.sheet.items.map((item) => ({ ...item, image: "" })),
+      },
+    },
   };
 }
 export function metadata(title: string, description: string, image?: string) {

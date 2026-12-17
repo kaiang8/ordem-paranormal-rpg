@@ -36,6 +36,9 @@ import {
 import { EclipseMark } from "./eclipse-mark";
 import { SkillBadge } from "./skill-icons";
 import sealArt from "@/assets/attribute-seal.webp";
+import { ImageCropDialog, portraitShapes, itemShapes } from "./image-crop";
+import { useSignedUrls } from "./signed-urls";
+import { acceptedImageTypes, maxSourceImageBytes, isCutout } from "@/lib/images";
 /** Centro de cada selo na arte do painel de atributos (em % da imagem). */
 const sealSlots = [
   { key: "AGI", left: 49.95, top: 17.15 },
@@ -149,6 +152,9 @@ function CharacterSheet({
   latest.current = ch;
   const queue = useRef(Promise.resolve());
   const portraitInput = useRef<HTMLInputElement>(null);
+  const itemImageInput = useRef<HTMLInputElement>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropTarget, setCropTarget] = useState<"portrait" | "item">("portrait");
   useGameRealtime(ch.campaign_id, user?.id ?? null);
   async function persist(value: Character) {
     if (example) return;
@@ -415,23 +421,33 @@ function CharacterSheet({
     URL.revokeObjectURL(url);
     toast.success("Ficha exportada. O retrato não está incluído no arquivo.");
   }
-  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
+  function pickImage(event: React.ChangeEvent<HTMLInputElement>, target: "portrait" | "item") {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file || !user) return;
+    if (!acceptedImageTypes.includes(file.type) || file.size > maxSourceImageBytes) {
+      toast.error("Use JPG, PNG ou WebP de até 15 MB.");
+      return;
+    }
+    setCropTarget(target);
+    setCropFile(file);
+  }
+  async function uploadCropped({ blob, transparent }: { blob: Blob; transparent: boolean }) {
+    if (!user) return;
     try {
-      if (
-        !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-        file.size > 5 * 1024 * 1024
-      )
-        throw new Error("Use JPG, PNG ou WebP de até 5 MB.");
-      const path = `${user.id}/${crypto.randomUUID()}`;
-      const { error } = await supabase.storage.from("portraits").upload(path, file);
-      if (error) throw new Error("Não foi possível enviar o retrato.");
-      patchSheet({ portrait: path });
+      const folder = cropTarget === "item" ? `${user.id}/items` : user.id;
+      const path = `${folder}/${crypto.randomUUID()}${transparent ? "-alpha" : ""}`;
+      const { error } = await supabase.storage
+        .from("portraits")
+        .upload(path, blob, { contentType: blob.type });
+      if (error) throw new Error("Não foi possível enviar a imagem.");
+      if (cropTarget === "item")
+        setItem((current) => (current ? { ...current, image: path } : current));
+      else patchSheet({ portrait: path });
+      setCropFile(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha no envio.");
     }
-    event.target.value = "";
   }
   function newItem() {
     setItem({
@@ -451,6 +467,7 @@ function CharacterSheet({
       lifeCost: 0,
       quantity: 1,
       weight: 1,
+      image: "",
     });
   }
   function saveItem() {
@@ -464,6 +481,7 @@ function CharacterSheet({
     }
   }
   const s = ch.sheet;
+  const itemImages = useSignedUrls([...s.items.map((entry) => entry.image), item?.image ?? ""]);
   const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
   const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
   const effortLimit = effortLimitPerTurn(s);
@@ -546,7 +564,9 @@ function CharacterSheet({
         </div>
       </div>
       <section className="sheet-identity">
-        <div className="portrait">
+        <div
+          className={`portrait ${portrait && isCutout(s.portrait) ? "cutout" : ""} ${portrait ? "has-image" : ""}`}
+        >
           <EclipseMark size={48} strokeWidth={1} />
           {portrait && <img src={portrait} alt={`Retrato de ${ch.name}`} />}
           <Button
@@ -563,7 +583,7 @@ function CharacterSheet({
             type="file"
             className="hidden"
             ref={portraitInput}
-            onChange={upload}
+            onChange={(event) => pickImage(event, "portrait")}
             accept="image/png,image/jpeg,image/webp"
           />
         </div>
@@ -607,7 +627,17 @@ function CharacterSheet({
               <article className="equipment-card" key={entry.id}>
                 <div className="equipment-card-heading">
                   <span className="equipment-icon">
-                    {entry.kind === "combate" ? <Swords size={17} /> : <ShieldCheck size={17} />}
+                    {entry.image && itemImages[entry.image] ? (
+                      <img
+                        src={itemImages[entry.image]}
+                        alt=""
+                        className={isCutout(entry.image) ? "cutout" : ""}
+                      />
+                    ) : entry.kind === "combate" ? (
+                      <Swords size={17} />
+                    ) : (
+                      <ShieldCheck size={17} />
+                    )}
                   </span>
                   <div>
                     <h3>{entry.name}</h3>
@@ -1004,6 +1034,13 @@ function CharacterSheet({
                       >
                         <ChevronDown className={expanded === i.id ? "rotate-180" : ""} />
                       </Button>
+                      {i.image && itemImages[i.image] && (
+                        <img
+                          src={itemImages[i.image]}
+                          alt=""
+                          className={`item-thumb ${isCutout(i.image) ? "cutout" : ""}`}
+                        />
+                      )}
                       <div className="item-summary">
                         <h3>{i.name}</h3>
                         <p>
@@ -1513,6 +1550,44 @@ function CharacterSheet({
                 value={item.name}
                 onChange={(name) => setItem({ ...item, name })}
               />
+              <div className="item-photo-field">
+                <div className={`item-photo ${item.image && isCutout(item.image) ? "cutout" : ""}`}>
+                  {item.image && itemImages[item.image] ? (
+                    <img src={itemImages[item.image]} alt={`Foto de ${item.name || "item"}`} />
+                  ) : (
+                    <Camera size={18} aria-hidden="true" />
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!editable || example}
+                    onClick={() => itemImageInput.current?.click()}
+                  >
+                    <Camera />
+                    {item.image ? "Trocar foto" : "Adicionar foto"}
+                  </Button>
+                  {item.image && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setItem({ ...item, image: "" })}
+                    >
+                      Remover foto
+                    </Button>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  className="hidden"
+                  ref={itemImageInput}
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(event) => pickImage(event, "item")}
+                />
+              </div>
               {(item.kind === "combate" || item.kind === "inventario") && (
                 <Choice
                   label="Classificação do item"
@@ -1676,6 +1751,13 @@ function CharacterSheet({
           )}
         </DialogContent>
       </Dialog>
+      <ImageCropDialog
+        file={cropFile}
+        title={cropTarget === "item" ? "Enquadrar foto do item" : "Enquadrar retrato"}
+        shapes={cropTarget === "item" ? itemShapes : portraitShapes}
+        onCancel={() => setCropFile(null)}
+        onConfirm={uploadCropped}
+      />
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogTitle>Excluir {ch.name}?</DialogTitle>

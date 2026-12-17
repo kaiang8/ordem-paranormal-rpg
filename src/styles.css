@@ -2620,3 +2620,127 @@ h1,
     font-size: 17px;
   }
 }
+
+/* ===== Imagens: recorte, retrato e fotos de itens ===== */
+.portrait {
+  width: 110px;
+  height: 132px;
+  overflow: visible;
+}
+.portrait.has-image > svg {
+  display: none;
+}
+.portrait.has-image:not(.cutout) > img {
+  -webkit-mask-image: radial-gradient(ellipse 72% 78% at 50% 46%, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 78% at 50% 46%, #000 62%, transparent 100%);
+}
+.portrait.cutout {
+  border-color: transparent;
+  background: radial-gradient(circle at 50% 60%, color-mix(in oklch, var(--primary) 14%, transparent), transparent 70%);
+}
+.portrait.cutout > img {
+  object-fit: contain;
+  filter: drop-shadow(0 6px 14px oklch(0 0 0 / 0.55));
+}
+@media (max-width: 760px) {
+  .portrait {
+    width: 80px;
+    height: 96px;
+  }
+}
+.agent-cover > img.agent-portrait.cutout {
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 8px 18px oklch(0 0 0 / 0.6));
+}
+.equipment-icon {
+  overflow: hidden;
+}
+.equipment-icon > img,
+.item-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.item-thumb {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+.equipment-icon > img.cutout,
+.item-thumb.cutout {
+  object-fit: contain;
+  border-color: transparent;
+  filter: drop-shadow(0 3px 6px oklch(0 0 0 / 0.5));
+}
+.item-photo-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.item-photo {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  overflow: hidden;
+}
+.item-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.item-photo.cutout {
+  border-style: solid;
+  border-color: transparent;
+}
+.item-photo.cutout img {
+  object-fit: contain;
+}
+.crop-modal {
+  max-width: 560px;
+}
+.crop-area {
+  position: relative;
+  height: min(52vh, 380px);
+  background-color: oklch(0.22 0.005 75);
+  background-image:
+    linear-gradient(45deg, oklch(0.27 0.005 75) 25%, transparent 25%),
+    linear-gradient(-45deg, oklch(0.27 0.005 75) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, oklch(0.27 0.005 75) 75%),
+    linear-gradient(-45deg, transparent 75%, oklch(0.27 0.005 75) 75%);
+  background-size: 18px 18px;
+  background-position:
+    0 0,
+    0 9px,
+    9px -9px,
+    -9px 0;
+  overflow: hidden;
+}
+.crop-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.crop-shapes {
+  display: flex;
+  gap: 4px;
+}
+.crop-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 160px;
+  color: var(--muted-foreground);
+}
+.crop-zoom input {
+  flex: 1;
+  accent-color: var(--primary);
+}
