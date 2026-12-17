@@ -92,6 +92,9 @@ import {
   type ItemUse,
   type ResourceCosts,
   type Attribute,
+  type RollBonus,
+  defaultSkillAttribute,
+  skillRollBonuses,
 } from "@/lib/game";
 import { validateExpression, rollDice } from "@/lib/dice";
 import { supabase } from "@/integrations/supabase/client";
@@ -297,12 +300,12 @@ function CharacterSheet({
       toast.error("Salve suas alterações antes de sair.");
     }
   }
-  async function doRoll(label: string, exp: string) {
+  async function doRoll(label: string, exp: string, bonuses: RollBonus[] = []) {
     let handle: ReturnType<typeof dice.begin> | null = null;
     try {
       validateExpression(exp);
       setRolling(true);
-      handle = dice.begin(label, exp);
+      handle = dice.begin(label, exp, bonuses);
       if (example) {
         const result = rollDice(exp);
         void handle.finish(result);
@@ -913,18 +916,50 @@ function CharacterSheet({
                     disabled={!editable || rolling}
                     onClick={() =>
                       void doRoll(
-                        skill.name,
+                        `${skill.name} (${skill.attribute})`,
                         attributeExpression(
                           effectiveAttribute(s, skill.attribute),
                           skill.training + skill.bonus,
                         ),
+                        skillRollBonuses(skill),
                       )
                     }
                   >
                     <SkillBadge name={skill.name} attribute={skill.attribute} />
                     <span>{skill.name}</span>
                   </Button>
-                  <span className="skill-attribute">{skill.attribute}</span>
+                  <select
+                    className={`skill-attribute-select attr-${skill.attribute} ${
+                      defaultSkillAttribute(skill.name) &&
+                      defaultSkillAttribute(skill.name) !== skill.attribute
+                        ? "changed"
+                        : ""
+                    }`}
+                    aria-label={`Atributo usado em ${skill.name}`}
+                    title={
+                      defaultSkillAttribute(skill.name) &&
+                      defaultSkillAttribute(skill.name) !== skill.attribute
+                        ? `Alterado. No livro: ${defaultSkillAttribute(skill.name)}`
+                        : `Atributo de ${skill.name}`
+                    }
+                    value={skill.attribute}
+                    disabled={!editable}
+                    onChange={(e) => {
+                      const attribute = attributes.find((key) => key === e.target.value);
+                      if (!attribute) return;
+                      patchSheet({
+                        skills: s.skills.map((x) =>
+                          x.name === skill.name ? { ...x, attribute } : x,
+                        ),
+                      });
+                    }}
+                  >
+                    {attributes.map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     className="skill-training"
                     aria-label={`Treinamento ${skill.name}`}
@@ -969,7 +1004,8 @@ function CharacterSheet({
               ))}
           </div>
           <p className="skill-legend">
-            Treino: — destreinado · +5 treinado · +10 veterano · +15 expert
+            Treino: — destreinado · +5 treinado · +10 veterano · +15 expert. Clique no atributo para
+            usar outro no teste.
           </p>
           {editable && (
             <Button
@@ -1128,11 +1164,14 @@ function CharacterSheet({
                             disabled={!editable || rolling}
                             onClick={() =>
                               void doRoll(
-                                `Ataque: ${i.name}`,
+                                `Ataque: ${i.name} (${i.testAttribute})`,
                                 attributeExpression(
                                   effectiveAttribute(s, i.testAttribute),
                                   i.testBonus,
                                 ),
+                                i.testBonus
+                                  ? [{ label: "Bônus do ataque", value: i.testBonus }]
+                                  : [],
                               )
                             }
                           >

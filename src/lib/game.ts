@@ -175,6 +175,20 @@ export function trainingLabel(value: number) {
     trainingDegrees.find((degree) => degree.value === value)?.label ?? `Personalizado (+${value})`
   );
 }
+/** Atributo que o livro usa para a perícia (null para perícias personalizadas). */
+export function defaultSkillAttribute(name: string): Attribute | null {
+  return skillDefaults.find(([skill]) => skill === name)?.[1] ?? null;
+}
+export type RollBonus = { label: string; value: number };
+/** Bônus somados num teste de perícia, na ordem em que aparecem na animação. */
+export function skillRollBonuses(
+  skill: Pick<Sheet["skills"][number], "training" | "bonus">,
+): RollBonus[] {
+  return [
+    { label: trainingLabel(skill.training), value: skill.training },
+    { label: "Bônus", value: skill.bonus },
+  ].filter((entry) => entry.value !== 0);
+}
 export function isDefaultSkill(name: string) {
   return skillDefaults.some(([skill]) => skill === name);
 }

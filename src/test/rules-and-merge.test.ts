@@ -110,3 +110,15 @@ describe("Regras do livro", () => {
     expect(isDefaultSkill("Profissão (Advogado)")).toBe(false);
   });
 });
+describe("Atributo e bônus das perícias", () => {
+  it("lista os bônus do teste na ordem da animação", async () => {
+    const { skillRollBonuses, defaultSkillAttribute } = await import("@/lib/game");
+    expect(skillRollBonuses({ training: 10, bonus: 2 })).toEqual([
+      { label: "Veterano", value: 10 },
+      { label: "Bônus", value: 2 },
+    ]);
+    expect(skillRollBonuses({ training: 0, bonus: 0 })).toEqual([]);
+    expect(defaultSkillAttribute("Luta")).toBe("FOR");
+    expect(defaultSkillAttribute("Profissão (Advogado)")).toBeNull();
+  });
+});

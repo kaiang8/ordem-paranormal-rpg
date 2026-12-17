@@ -14,6 +14,8 @@ import {
   clampResource,
   effectiveAttribute,
   trainingLabel,
+  skillRollBonuses,
+  type RollBonus,
   type Character,
   type Sheet,
 } from "@/lib/game";
@@ -151,9 +153,9 @@ export function AgentControl({
       }
     });
   }
-  async function doRoll(label: string, expression: string) {
+  async function doRoll(label: string, expression: string, bonuses: RollBonus[] = []) {
     setRolling(true);
-    const handle = dice.begin(`${character.name} · ${label}`, expression);
+    const handle = dice.begin(`${character.name} · ${label}`, expression, bonuses);
     try {
       const result = await roll({
         data: { character_id: character.id, label, expression, audience },
@@ -262,11 +264,12 @@ export function AgentControl({
           onClick={() =>
             chosen &&
             void doRoll(
-              chosen.name,
+              `${chosen.name} (${chosen.attribute})`,
               attributeExpression(
                 effectiveAttribute(s, chosen.attribute),
                 chosen.training + chosen.bonus,
               ),
+              skillRollBonuses(chosen),
             )
           }
         >

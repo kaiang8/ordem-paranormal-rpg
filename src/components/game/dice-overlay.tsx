@@ -14,7 +14,7 @@ import {
   flatModifier,
   type ShownDie,
 } from "@/lib/dice-plan";
-import type { RollResult } from "@/lib/game";
+import type { RollBonus, RollResult } from "@/lib/game";
 
 const storageKey = "eclipse:dados-animados";
 const listeners = new Set<() => void>();
@@ -101,12 +101,13 @@ type Shown = {
   mode: "3d" | "light";
   result?: RollResult;
   dice?: ShownDie[];
+  bonuses: RollBonus[];
+  step: number;
   settled: boolean;
 };
 type Handle = { finish: (result: RollResult) => void | Promise<void>; cancel: () => void };
-const DiceContext = createContext<{ begin: (label: string, expression: string) => Handle } | null>(
-  null,
-);
+type Begin = (label: string, expression: string, bonuses?: RollBonus[]) => Handle;
+const DiceContext = createContext<{ begin: Begin } | null>(null);
 
 /** Use em volta de cada rolagem: begin() antes de pedir ao servidor, finish() com o resultado. */
 export function useDiceRoll() {
@@ -139,14 +140,17 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
     [],
   );
   const begin = useCallback(
-    (label: string, expression: string): Handle => {
+    (label: string, expression: string, given: RollBonus[] = []): Handle => {
       const id = ++counter.current;
       const groups = diceGroups(expression);
       const mode = animated && hasWebGL() && canAnimate3d(groups) ? "3d" : "light";
       clearTimeout(hideTimer.current);
       stage.current?.dispose();
       stage.current = null;
-      setShown({ id, label, expression, mode, settled: false });
+      const flat = flatModifier(expression);
+      const bonuses =
+        given.length > 0 ? given : flat !== 0 ? [{ label: "Modificador", value: flat }] : [];
+      setShown({ id, label, expression, mode, bonuses, step: 0, settled: false });
       let started: Promise<Stage | null> = Promise.resolve(null);
       if (mode === "3d") {
         stageModule ??= import("./dice-3d");
@@ -182,8 +186,20 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
           void started.then(async (created) => {
             if (counter.current !== id) return;
             if (created) await created.settle(dice);
+            if (counter.current !== id) return;
+            // Como no Baldur's Gate: o dado aparece primeiro e cada bônus entra somando.
             setShown((current) => (current?.id === id ? { ...current, settled: true } : current));
-            hideLater(created ? 2300 : 1900);
+            const steps = created ? bonuses.length : 0;
+            if (!created)
+              setShown((current) =>
+                current?.id === id ? { ...current, step: bonuses.length } : current,
+              );
+            for (let step = 1; step <= steps; step++) {
+              await new Promise((resolve) => setTimeout(resolve, step === 1 ? 650 : 520));
+              if (counter.current !== id) return;
+              setShown((current) => (current?.id === id ? { ...current, step } : current));
+            }
+            hideLater(created ? 2200 : 2400);
           });
         },
         cancel() {
@@ -196,7 +212,12 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
     },
     [animated, clear],
   );
-  const modifier = shown ? flatModifier(shown.expression) : 0;
+  const bonusTotal = shown ? shown.bonuses.reduce((sum, bonus) => sum + bonus.value, 0) : 0;
+  const diceTotal = shown?.result ? shown.result.total - bonusTotal : 0;
+  const shownTotal = shown
+    ? diceTotal + shown.bonuses.slice(0, shown.step).reduce((sum, bonus) => sum + bonus.value, 0)
+    : 0;
+  const finished = !!shown && shown.step >= shown.bonuses.length;
   return (
     <DiceContext.Provider value={{ begin }}>
       {children}
@@ -217,7 +238,9 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
               title="Fechar"
             >
               <span className="dice-result-label">{shown.label}</span>
-              <strong>{shown.result.total}</strong>
+              <strong key={shownTotal} className={`dice-total ${finished ? "final" : ""}`}>
+                {shownTotal}
+              </strong>
               <span className="dice-result-dice">
                 {(shown.dice ?? []).map((die, index) => (
                   <span
@@ -228,13 +251,20 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
                     {die.value}
                   </span>
                 ))}
-                {modifier !== 0 && (
-                  <em>
-                    {modifier > 0 ? "+" : "−"}
-                    {Math.abs(modifier)}
-                  </em>
-                )}
               </span>
+              {shown.bonuses.length > 0 && (
+                <span className="dice-bonuses">
+                  {shown.bonuses.map((bonus, index) => (
+                    <span key={index} className={index < shown.step ? "shown" : "waiting"}>
+                      <b>
+                        {bonus.value > 0 ? "+" : "−"}
+                        {Math.abs(bonus.value)}
+                      </b>
+                      {bonus.label}
+                    </span>
+                  ))}
+                </span>
+              )}
             </button>
           )}
         </div>
