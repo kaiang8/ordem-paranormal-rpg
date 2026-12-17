@@ -561,7 +561,11 @@ function CharacterSheet({
                   )}
                   {entry.defenseBonus !== 0 && (
                     <span>
-                      Defesa <strong>{entry.defenseBonus > 0 ? "+" : ""}{entry.defenseBonus}</strong>
+                      Defesa{" "}
+                      <strong>
+                        {entry.defenseBonus > 0 ? "+" : ""}
+                        {entry.defenseBonus}
+                      </strong>
                     </span>
                   )}
                 </div>

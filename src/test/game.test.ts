@@ -85,9 +85,9 @@ describe("Regras da ficha", () => {
   it("não permite consumível ou item comum no painel de equipamentos", () => {
     const weapon = exampleCharacter().sheet.items[0];
     if (!weapon) throw new Error("Equipamento ausente");
-    expect(isEquipment({ ...weapon, itemType: "consumable", equipped: true })).toBe(false);
-    expect(isEquipment({ ...weapon, itemType: "common", equipped: true })).toBe(false);
-    expect(isEquipment({ ...weapon, itemType: "equipment", equipped: true })).toBe(true);
+    expect(isEquipment({ ...weapon, itemType: "consumable" })).toBe(false);
+    expect(isEquipment({ ...weapon, itemType: "common" })).toBe(false);
+    expect(isEquipment({ ...weapon, itemType: "equipment" })).toBe(true);
   });
   it("desconta PV, SAN e PE ao usar um ritual sem consumir unidades", () => {
     const sheet = newSheet();

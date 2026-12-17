@@ -211,9 +211,7 @@ export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {
   return Math.max(0, sheet.attributes[attribute] + sheet.temporaryAttributes[attribute]);
 }
 export function isEquipment(item: Pick<Item, "kind" | "itemType">) {
-  return (
-    item.itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario")
-  );
+  return item.itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario");
 }
 export function isUsableItem(item: Pick<Item, "kind" | "itemType">) {
   return item.kind === "habilidades" || item.kind === "rituais" || item.itemType === "consumable";

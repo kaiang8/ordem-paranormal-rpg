@@ -115,8 +115,7 @@ export const useCharacterItem = createServerFn({ method: "POST" })
     if (error) {
       if (error.message.includes("INSUFFICIENT_RESOURCES"))
         throw new Error("PV, sanidade ou PE insuficientes para este uso.");
-      if (error.message.includes("EMPTY_CONSUMABLE"))
-        throw new Error("Este consumível acabou.");
+      if (error.message.includes("EMPTY_CONSUMABLE")) throw new Error("Este consumível acabou.");
       if (error.message.includes("ITEM_NOT_USABLE"))
         throw new Error("Este item não pode ser usado.");
       throw new Error("Não foi possível usar este registro. Atualize a ficha e tente novamente.");
