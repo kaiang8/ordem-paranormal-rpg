@@ -92,6 +92,9 @@ describe("Regras do livro", () => {
       quantity,
       weight,
       image: "",
+      attachments: [],
+      secret: false,
+      newFrom: "",
     });
     expect(
       carriedLoad({
@@ -120,5 +123,27 @@ describe("Atributo e bônus das perícias", () => {
     expect(skillRollBonuses({ training: 0, bonus: 0 })).toEqual([]);
     expect(defaultSkillAttribute("Luta")).toBe("FOR");
     expect(defaultSkillAttribute("Profissão (Advogado)")).toBeNull();
+  });
+});
+describe("Homebrew: Devoto e bônus", () => {
+  it("calcula PV, PE e SAN do Devoto", async () => {
+    const { automaticMaximums, newSheet } = await import("@/lib/game");
+    const sheet = newSheet();
+    const max = automaticMaximums({
+      ...sheet,
+      className: "Devoto",
+      nex: 10,
+      attributes: { ...sheet.attributes, VIG: 2, PRE: 3 },
+    });
+    // NEX 10% = nível 2: PV 14+2 + (3+2); PE 3+3 + (3+3); SAN 18 + 4
+    expect(max).toEqual({ life: 21, effort: 12, sanity: 22 });
+  });
+  it("soma bônus de carga e de limite de PE", async () => {
+    const { carryCapacity, effortLimitPerTurn, newSheet } = await import("@/lib/game");
+    const sheet = newSheet();
+    expect(
+      carryCapacity({ ...sheet, attributes: { ...sheet.attributes, FOR: 2 }, carryBonus: 5 }),
+    ).toBe(15);
+    expect(effortLimitPerTurn({ nex: 35, effortLimitBonus: 3 })).toBe(10);
   });
 });

@@ -162,6 +162,9 @@ describe("Regras da ficha", () => {
       quantity: 1,
       weight: 0,
       image: "",
+      attachments: [],
+      secret: false,
+      newFrom: "",
     });
     const imported = decodeExport(exportCharacter(c));
     expect(imported.sheet.items.find((i) => i.id === "custom")?.expression).toBe("4d8+2");

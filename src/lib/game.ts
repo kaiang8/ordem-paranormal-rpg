@@ -8,11 +8,17 @@ export const attributeNames = {
   VIG: "Vigor",
 };
 const integer = z.number().int();
+export const attachmentSchema = z.object({
+  path: z.string().min(1).max(500),
+  name: z.string().max(200),
+  type: z.enum(["image", "pdf"]),
+});
+export type Attachment = z.infer<typeof attachmentSchema>;
 const itemFields = z.object({
   id: z.string(),
   name: z.string().min(1).max(120),
   kind: z.enum(["combate", "habilidades", "rituais", "inventario"]),
-  itemType: z.enum(["equipment", "consumable", "common"]).optional(),
+  itemType: z.enum(["equipment", "consumable", "common", "document"]).optional(),
   equipped: z.boolean().default(false),
   expression: z.string().max(100),
   description: z.string().max(10000),
@@ -26,6 +32,12 @@ const itemFields = z.object({
   quantity: z.number().min(0).max(999),
   weight: z.number().min(0).max(999),
   image: z.string().max(500).default(""),
+  /** Documentos e pistas: imagens e PDFs anexados. */
+  attachments: z.array(attachmentSchema).max(10).default([]),
+  /** Secreto: colegas de campanha não veem este item na ficha compartilhada. */
+  secret: z.boolean().default(false),
+  /** Preenchido quando o item foi recebido (mestre ou colega) e ainda não foi visto. */
+  newFrom: z.string().max(120).default(""),
 });
 export const itemSchema = itemFields.transform((item) => {
   const itemType = item.itemType ?? (item.kind === "combate" ? "equipment" : "common");
@@ -62,6 +74,9 @@ export const sheetSchema = z.object({
   defense: integer.min(0).max(999),
   autoDefense: z.boolean().default(true),
   defenseBonus: integer.min(-99).max(999).default(0),
+  /** Bônus de poderes e regras da casa. */
+  carryBonus: integer.min(-99).max(999).default(0),
+  effortLimitBonus: integer.min(-99).max(99).default(0),
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
@@ -81,6 +96,27 @@ export const sheetSchema = z.object({
   }),
   skills: z.array(skillSchema).max(100),
   items: z.array(itemSchema).max(300),
+  /** Ofertas de troca feitas por este agente e ainda sem resposta. */
+  offers: z
+    .array(
+      z.object({
+        id: z.string(),
+        itemId: z.string(),
+        itemName: z.string().max(120),
+        quantity: integer.min(1).max(999),
+        to: z.string(),
+        toName: z.string().max(120),
+        secret: z.boolean().default(false),
+        at: z.string().max(64),
+      }),
+    )
+    .max(50)
+    .default([]),
+  /** Avisos para o dono: itens recebidos, removidos pelo mestre, trocas respondidas. */
+  notices: z
+    .array(z.object({ id: z.string(), text: z.string().max(300), at: z.string().max(64) }))
+    .max(30)
+    .default([]),
 });
 export type Sheet = z.infer<typeof sheetSchema>;
 export type Item = z.infer<typeof itemSchema>;
@@ -159,11 +195,13 @@ export const skillDefaults: [string, Attribute][] = [
   ["Tecnologia", "INT"],
   ["Vontade", "PRE"],
 ];
-export const classOptions = ["Combatente", "Especialista", "Ocultista"] as const;
+export const classOptions = ["Combatente", "Especialista", "Ocultista", "Devoto"] as const;
 const classProgression = {
   Combatente: { life: [20, 4], effort: [2, 2], sanity: [12, 3] },
   Especialista: { life: [16, 3], effort: [3, 3], sanity: [16, 4] },
   Ocultista: { life: [12, 2], effort: [4, 4], sanity: [20, 5] },
+  // Homebrew Ordem Símia v0.6, p. 62.
+  Devoto: { life: [14, 3], effort: [3, 3], sanity: [18, 4] },
 } as const;
 export const resourceKeys = ["life", "sanity", "effort"] as const;
 export const trainingDegrees = [
@@ -199,13 +237,13 @@ export function nexLevel(nex: number) {
   return Math.max(1, Math.min(20, Math.ceil(nex / 5)));
 }
 /** Limite de PE que pode ser gasto por turno (igual ao nível de NEX). */
-export function effortLimitPerTurn(sheet: Pick<Sheet, "nex">) {
-  return nexLevel(sheet.nex);
+export function effortLimitPerTurn(sheet: Pick<Sheet, "nex"> & { effortLimitBonus?: number }) {
+  return Math.max(0, nexLevel(sheet.nex) + (sheet.effortLimitBonus ?? 0));
 }
 /** Capacidade de carga: 5 espaços por ponto de Força; com Força 0, 2 espaços. */
 export function carryCapacity(sheet: Sheet) {
   const strength = effectiveAttribute(sheet, "FOR");
-  return strength === 0 ? 2 : strength * 5;
+  return Math.max(0, (strength === 0 ? 2 : strength * 5) + sheet.carryBonus);
 }
 /** Espaços ocupados por armas e itens do inventário (espaços por unidade × quantidade). */
 export function carriedLoad(sheet: Pick<Sheet, "items">) {
@@ -361,6 +399,8 @@ export function newSheet(): Sheet {
     defense: 11,
     autoDefense: true,
     defenseBonus: 0,
+    carryBonus: 0,
+    effortLimitBonus: 0,
     movement: 9,
     portrait: "",
     notes: "",
@@ -374,6 +414,8 @@ export function newSheet(): Sheet {
     },
     skills: skillDefaults.map(([name, attribute]) => ({ name, attribute, training: 0, bonus: 0 })),
     items: [],
+    offers: [],
+    notices: [],
   };
   const maximums = automaticMaximums(sheet);
   if (!maximums) throw new Error("Classe inicial inválida.");
@@ -429,6 +471,9 @@ export function exampleCharacter(): Character {
       quantity: 1,
       weight: 1,
       image: "",
+      attachments: [],
+      secret: false,
+      newFrom: "",
     },
     {
       id: "sample-2",
@@ -448,6 +493,9 @@ export function exampleCharacter(): Character {
       quantity: 1,
       weight: 1,
       image: "",
+      attachments: [],
+      secret: false,
+      newFrom: "",
     },
   ];
   return {
@@ -495,7 +543,14 @@ export function exportCharacter(character: Character) {
       sheet: {
         ...character.sheet,
         portrait: "",
-        items: character.sheet.items.map((item) => ({ ...item, image: "" })),
+        items: character.sheet.items.map((item) => ({
+          ...item,
+          image: "",
+          attachments: [],
+          newFrom: "",
+        })),
+        offers: [],
+        notices: [],
       },
     },
   };

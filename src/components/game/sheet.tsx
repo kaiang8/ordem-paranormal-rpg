@@ -493,6 +493,9 @@ function CharacterSheet({
       quantity: 1,
       weight: 1,
       image: "",
+      attachments: [],
+      secret: false,
+      newFrom: "",
     });
   }
   function saveItem() {
@@ -1078,7 +1081,7 @@ function CharacterSheet({
           {(tab === "combate" || tab === "inventario") && (
             <p
               className={`load-meter ${overloaded ? "overloaded" : ""}`}
-              title="Capacidade de carga: 5 espaços por ponto de Força (2 com Força 0)"
+              title={`Capacidade de carga: 5 espaços por ponto de Força (2 com Força 0)${s.carryBonus ? `, ${s.carryBonus > 0 ? "+" : ""}${s.carryBonus} de bônus` : ""}`}
             >
               <Backpack size={13} />
               Carga: <strong>{load}</strong> / {capacity} espaços
@@ -1438,6 +1441,20 @@ function CharacterSheet({
               type="number"
               value={s.movement}
               onChange={(v) => patchSheet({ movement: Math.max(0, Math.min(999, Number(v))) })}
+            />
+            <Field
+              label="Bônus de carga (espaços)"
+              type="number"
+              value={s.carryBonus}
+              onChange={(v) => patchSheet({ carryBonus: Math.max(-99, Math.min(999, Number(v))) })}
+            />
+            <Field
+              label="Bônus no limite de PE por turno"
+              type="number"
+              value={s.effortLimitBonus}
+              onChange={(v) =>
+                patchSheet({ effortLimitBonus: Math.max(-99, Math.min(99, Number(v))) })
+              }
             />
           </div>
           <Button onClick={() => setEdit(false)}>
