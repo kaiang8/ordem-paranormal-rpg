@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense, Fragment } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -2188,78 +2188,125 @@ function formatCosts(costs: ResourceCosts) {
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : "sem custo";
 }
+const historyPage = 8;
+function dayLabel(date: Date) {
+  const today = new Date();
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((start(today) - start(date)) / 86400000);
+  if (diff === 0) return "Hoje";
+  if (diff === 1) return "Ontem";
+  return date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(date.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+function stamp(date: Date) {
+  return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+/** Histórico compacto: agrupado por dia, poucas linhas por vez e detalhes ao clicar. */
 export function RollHistory({ rolls, uses = [] }: { rolls: GameRoll[]; uses?: ItemUse[] }) {
+  const [visible, setVisible] = useState(historyPage);
   const activity = [
     ...rolls.map((roll) => ({ type: "roll" as const, value: roll, created_at: roll.created_at })),
     ...uses.map((use) => ({ type: "use" as const, value: use, created_at: use.created_at })),
-  ]
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 60);
-  return (
-    <div className="roll-history">
-      {activity.length === 0 ? (
+  ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const shown = activity.slice(0, visible);
+  if (activity.length === 0)
+    return (
+      <div className="roll-history">
         <div className="no-rolls">
           <Dices size={24} />
           <p>Nenhuma rolagem ou uso registrado.</p>
         </div>
-      ) : (
-        activity.map((entry) =>
-          entry.type === "roll" ? (
-            <article className="roll-record" key={entry.value.id}>
-              <span className="roll-total">{entry.value.result.total}</span>
-              <div>
-                <h3>{entry.value.label}</h3>
-                <p>
-                  {entry.value.character_name} · {entry.value.expression}
-                </p>
-                <span className="roll-output">{entry.value.result.output}</span>
-              </div>
-              <div className="roll-meta">
-                {entry.value.audience === "all" ? (
-                  <Users size={12} aria-label="Compartilhada" />
-                ) : (
-                  <Lock size={12} aria-label="Privada" />
-                )}
-                <time>
-                  {new Date(entry.value.created_at).toLocaleTimeString("pt-BR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </time>
-              </div>
-            </article>
-          ) : (
-            <article className="roll-record use-record" key={entry.value.id}>
-              <span className="roll-total use-record-icon">
-                {entry.value.item_kind === "rituais" ? <ScrollText /> : <Play />}
-              </span>
-              <div>
-                <h3>Uso: {entry.value.item_name}</h3>
-                <p>
-                  {entry.value.character_name} · {formatCosts(entry.value.costs)}
-                  {entry.value.quantity_used > 0 ? " · 1 unidade consumida" : ""}
-                </p>
-                <span className="roll-output">
-                  {entry.value.item_kind === "rituais"
-                    ? "Ritual utilizado"
-                    : entry.value.item_kind === "habilidades"
-                      ? "Poder utilizado"
-                      : "Consumível utilizado"}
-                </span>
-              </div>
-              <div className="roll-meta">
-                <Lock size={12} aria-label="Visível ao jogador e ao mestre" />
-                <time>
-                  {new Date(entry.value.created_at).toLocaleTimeString("pt-BR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </time>
-              </div>
-            </article>
-          ),
-        )
-      )}
+      </div>
+    );
+  return (
+    <div className="roll-history compact">
+      <div className="roll-history-scroll">
+        {shown.map((entry, index) => {
+          const date = new Date(entry.created_at);
+          const day = dayLabel(date);
+          const previous = shown[index - 1];
+          const newDay = !previous || dayLabel(new Date(previous.created_at)) !== day;
+          const when = (
+            <time
+              className="roll-when"
+              dateTime={entry.created_at}
+              title={date.toLocaleString("pt-BR")}
+            >
+              {day === "Hoje" ? stamp(date) : `${day} · ${stamp(date)}`}
+            </time>
+          );
+          return (
+            <Fragment key={entry.value.id}>
+              {newDay && <div className="roll-day">{day}</div>}
+              {entry.type === "roll" ? (
+                <details className="roll-record">
+                  <summary>
+                    <span className="roll-total">{entry.value.result.total}</span>
+                    <span className="roll-main">
+                      <strong>{entry.value.label}</strong>
+                      <small>{entry.value.character_name}</small>
+                    </span>
+                    <span className="roll-meta">
+                      {entry.value.audience === "all" ? (
+                        <Users size={11} aria-label="Compartilhada" />
+                      ) : (
+                        <Lock size={11} aria-label="Privada" />
+                      )}
+                      {when}
+                    </span>
+                  </summary>
+                  <p className="roll-output">
+                    {entry.value.expression} → {entry.value.result.output}
+                  </p>
+                </details>
+              ) : (
+                <details className="roll-record use-record">
+                  <summary>
+                    <span className="roll-total use-record-icon">
+                      {entry.value.item_kind === "rituais" ? <ScrollText /> : <Play />}
+                    </span>
+                    <span className="roll-main">
+                      <strong>Uso: {entry.value.item_name}</strong>
+                      <small>{entry.value.character_name}</small>
+                    </span>
+                    <span className="roll-meta">
+                      <Lock size={11} aria-label="Visível ao jogador e ao mestre" />
+                      {when}
+                    </span>
+                  </summary>
+                  <p className="roll-output">
+                    {formatCosts(entry.value.costs)}
+                    {entry.value.quantity_used > 0 ? " · 1 unidade consumida" : ""} ·{" "}
+                    {entry.value.item_kind === "rituais"
+                      ? "Ritual utilizado"
+                      : entry.value.item_kind === "habilidades"
+                        ? "Poder utilizado"
+                        : "Consumível utilizado"}
+                  </p>
+                </details>
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
+      <div className="roll-history-more">
+        <span>
+          {shown.length} de {activity.length}
+        </span>
+        {visible < activity.length && (
+          <Button variant="ghost" size="sm" onClick={() => setVisible((v) => v + 12)}>
+            Mostrar mais
+          </Button>
+        )}
+        {visible > historyPage && (
+          <Button variant="ghost" size="sm" onClick={() => setVisible(historyPage)}>
+            Recolher
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

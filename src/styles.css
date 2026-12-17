@@ -3533,3 +3533,105 @@ h1,
     animation: none;
   }
 }
+
+/* ===== Histórico compacto ===== */
+.roll-history.compact .roll-history-scroll {
+  max-height: 440px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.roll-history.compact .roll-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 0 5px;
+  background: var(--card);
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.master-activity .roll-history.compact .roll-day,
+.campaign-layout .roll-history.compact .roll-day {
+  background: var(--background);
+}
+.roll-history.compact .roll-record {
+  display: block;
+  padding: 0;
+  border-block-start: 1px solid var(--border);
+}
+.roll-history.compact .roll-record summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  list-style: none;
+  cursor: pointer;
+}
+.roll-history.compact .roll-record summary::-webkit-details-marker {
+  display: none;
+}
+.roll-history.compact .roll-record summary:hover {
+  background: color-mix(in oklch, var(--foreground) 3%, transparent);
+}
+.roll-history.compact .roll-total {
+  width: 30px;
+  height: 30px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+}
+.roll-history.compact .use-record-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.roll-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+.roll-main strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roll-main small {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.roll-history.compact .roll-meta {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+.roll-when {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+}
+.roll-history.compact .roll-output {
+  margin: 0 0 8px 42px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.roll-history-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.roll-history-more > span {
+  margin-right: auto;
+}
