@@ -35,6 +35,15 @@ import {
 } from "lucide-react";
 import { EclipseMark } from "./eclipse-mark";
 import { SkillBadge } from "./skill-icons";
+import sealArt from "@/assets/attribute-seal.webp";
+/** Centro de cada selo na arte do painel de atributos (em % da imagem). */
+const sealSlots = [
+  { key: "AGI", left: 49.95, top: 17.15 },
+  { key: "FOR", left: 17.83, top: 42.11 },
+  { key: "INT", left: 82.14, top: 42.14 },
+  { key: "PRE", left: 29.39, top: 77.66 },
+  { key: "VIG", left: 70.59, top: 77.68 },
+] as const;
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -646,21 +655,19 @@ function CharacterSheet({
             <h2>Atributos</h2>
             <EclipseMark size={16} />
           </div>
-          <div className="attribute-wheel">
-            <svg viewBox="0 0 300 270" aria-hidden="true">
-              <path d="M150 36 L253 110 L213 232 L87 232 L47 110 Z M150 36 L213 232 L47 110 L253 110 L87 232 Z" />
-              <circle cx="150" cy="145" r="58" />
-              <circle cx="150" cy="145" r="66" strokeDasharray="2 7" />
-            </svg>
-            <span className="wheel-center">
-              <EclipseMark size={46} strokeWidth={0.8} />
+          <div className="attribute-seal">
+            <img src={sealArt} alt="" aria-hidden="true" className="attribute-seal-art" />
+            <span className="attribute-seal-center">
+              <EclipseMark size={44} />
             </span>
-            {attributes.map((key, index) => (
-              <Button
+            {sealSlots.map(({ key, left, top }) => (
+              <button
+                type="button"
                 key={key}
-                variant="ghost"
-                className={`attribute-circle attribute-${index}`}
+                className={`attribute-seal-slot attr-${key}`}
+                style={{ left: `${left}%`, top: `${top}%` }}
                 title={`Rolar ${attributeNames[key]}`}
+                aria-label={`Rolar ${attributeNames[key]}: ${effectiveAttribute(s, key)}`}
                 disabled={rolling || !editable}
                 onClick={() =>
                   void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
@@ -670,11 +677,11 @@ function CharacterSheet({
                 <span>{key}</span>
                 {s.temporaryAttributes[key] !== 0 && (
                   <small className="attribute-temporary">
-                    {s.attributes[key]} {s.temporaryAttributes[key] > 0 ? "+" : ""}
+                    {s.temporaryAttributes[key] > 0 ? "+" : ""}
                     {s.temporaryAttributes[key]}
                   </small>
                 )}
-              </Button>
+              </button>
             ))}
           </div>
           <div className="temporary-bar">
@@ -767,16 +774,19 @@ function CharacterSheet({
                   />
                 </div>
                 <div className="resource-controls">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={`Diminuir ${label}`}
-                    aria-label={`Diminuir ${label}`}
-                    disabled={!resourceEditable}
-                    onClick={() => resource(key, s.resources[key].current - 1)}
-                  >
-                    <Minus size={13} />
-                  </Button>
+                  {[-5, -1].map((step) => (
+                    <Button
+                      key={step}
+                      variant="outline"
+                      size="sm"
+                      title={`${label} ${step}`}
+                      aria-label={`${label} ${step}`}
+                      disabled={!resourceEditable}
+                      onClick={() => resource(key, s.resources[key].current + step)}
+                    >
+                      {step === -5 ? "−5" : "−1"}
+                    </Button>
+                  ))}
                   <Input
                     aria-label={label}
                     type="number"
@@ -786,16 +796,19 @@ function CharacterSheet({
                     disabled={!resourceEditable}
                     onChange={(e) => resource(key, Number(e.target.value))}
                   />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={`Aumentar ${label}`}
-                    aria-label={`Aumentar ${label}`}
-                    disabled={!resourceEditable}
-                    onClick={() => resource(key, s.resources[key].current + 1)}
-                  >
-                    <Plus size={13} />
-                  </Button>
+                  {[1, 5].map((step) => (
+                    <Button
+                      key={step}
+                      variant="outline"
+                      size="sm"
+                      title={`${label} +${step}`}
+                      aria-label={`${label} +${step}`}
+                      disabled={!resourceEditable}
+                      onClick={() => resource(key, s.resources[key].current + step)}
+                    >
+                      +{step}
+                    </Button>
+                  ))}
                 </div>
               </div>
             ))}

@@ -2443,3 +2443,180 @@ h1,
 .stat-pair strong {
   font-family: var(--font-mono);
 }
+
+/* ===== Painel de atributos: círculo ritual ===== */
+.attribute-seal {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 1;
+  margin: 4px auto 10px;
+  container-type: inline-size;
+}
+.attribute-seal-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 0 10px oklch(0.8 0.06 80 / 0.12));
+}
+.attribute-seal-center {
+  position: absolute;
+  left: 50%;
+  top: 50.69%;
+  transform: translate(-50%, -50%);
+  width: 22%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+.attribute-seal-center svg {
+  width: 100%;
+  height: 100%;
+}
+.attribute-seal-slot {
+  position: absolute;
+  width: 25.5%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--foreground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4cqw;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    box-shadow 0.18s,
+    background 0.18s;
+}
+.attribute-seal-slot:disabled {
+  cursor: default;
+}
+.attribute-seal-slot strong {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 8.4cqw;
+}
+.attribute-seal-slot > span {
+  font-family: var(--font-display);
+  font-size: 3.5cqw;
+  letter-spacing: 0.08em;
+  color: var(--attr);
+}
+.attribute-seal-slot:not(:disabled):hover,
+.attribute-seal-slot:focus-visible {
+  outline: none;
+  background: radial-gradient(
+    circle,
+    transparent 64%,
+    color-mix(in oklch, var(--attr) 28%, transparent) 70%,
+    transparent 100%
+  );
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklch, var(--attr) 80%, transparent),
+    0 0 22px color-mix(in oklch, var(--attr) 55%, transparent);
+}
+.attribute-seal-slot .attribute-temporary {
+  position: absolute;
+  bottom: 9%;
+  right: 6%;
+  padding: 2px 5px;
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: max(9px, 2.6cqw);
+}
+
+/* ===== Recursos: barras segmentadas e ajustes rápidos ===== */
+.resource-heading > span:first-child {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+}
+.resource-heading > span:last-child {
+  font-family: var(--font-mono);
+  font-size: 19px;
+}
+.resource-bar progress {
+  height: 11px;
+  background: color-mix(in oklch, var(--meter-color) 12%, var(--secondary));
+}
+.resource-bar progress::-webkit-progress-bar {
+  background: color-mix(in oklch, var(--meter-color) 12%, var(--secondary));
+}
+.resource-bar progress::-webkit-progress-value {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--meter-color) 0 6px,
+    transparent 6px 8px
+  );
+}
+.resource-bar progress::-moz-progress-bar {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--meter-color) 0 6px,
+    transparent 6px 8px
+  );
+}
+.resource-controls {
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 10px;
+}
+.resource-controls button {
+  width: auto;
+  min-width: 36px;
+  height: 30px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--foreground);
+}
+.resource-controls input {
+  width: 48px;
+  height: 30px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.sheet-layout {
+  grid-template-columns: minmax(270px, 320px) minmax(270px, 330px) minmax(350px, 1fr);
+}
+@media (max-width: 1100px) {
+  .sheet-layout {
+    grid-template-columns: 280px minmax(270px, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .sheet-layout {
+    grid-template-columns: 1fr;
+  }
+  .attribute-seal {
+    max-width: 340px;
+  }
+  .resource-list {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .resource-heading {
+    flex-wrap: nowrap;
+  }
+  .resource-heading > span:first-child {
+    font-size: 11px;
+  }
+  .resource-heading > span:last-child {
+    font-size: 17px;
+  }
+}
