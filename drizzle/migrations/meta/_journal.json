@@ -43,6 +43,13 @@
       "when": 1797389016007,
       "tag": "0005_item_usage_and_equipment_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797528086851,
+      "tag": "0006_combat_library_and_conditions",
+      "breakpoints": true
     }
   ]
 }

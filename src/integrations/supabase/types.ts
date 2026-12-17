@@ -14,6 +14,71 @@ export type Database = {
   }
   public: {
     Tables: {
+      applied_conditions: {
+        Row: {
+          applied_by: string
+          applied_round: number | null
+          campaign_id: string
+          character_id: string | null
+          combatant_id: string | null
+          condition_key: string
+          created_at: string
+          duration_rounds: number | null
+          id: string
+          note: string
+          snapshot: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          applied_by?: string
+          applied_round?: number | null
+          campaign_id: string
+          character_id?: string | null
+          combatant_id?: string | null
+          condition_key: string
+          created_at?: string
+          duration_rounds?: number | null
+          id?: string
+          note?: string
+          snapshot: NonNullable<Json>
+        }
+        Update: {
+          applied_by?: string
+          applied_round?: number | null
+          campaign_id?: string
+          character_id?: string | null
+          combatant_id?: string | null
+          condition_key?: string
+          created_at?: string
+          duration_rounds?: number | null
+          id?: string
+          note?: string
+          snapshot?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "applied_conditions_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applied_conditions_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applied_conditions_combatant_id_fkey"
+            columns: ["combatant_id"]
+            isOneToOne: false
+            referencedRelation: "combatants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campaign_members: {
         Row: {
           campaign_id: string
@@ -107,6 +172,178 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      combatants: {
+        Row: {
+          character_id: string | null
+          combat_id: string
+          created_at: string
+          creature_id: string | null
+          data: NonNullable<Json>
+          id: string
+          initiative: number
+          kind: string
+          life_current: number
+          life_max: number
+          name: string
+          position: number
+        }
+        ComputedFields: never
+        Insert: {
+          character_id?: string | null
+          combat_id: string
+          created_at?: string
+          creature_id?: string | null
+          data?: NonNullable<Json>
+          id?: string
+          initiative?: number
+          kind: string
+          life_current?: number
+          life_max?: number
+          name: string
+          position?: number
+        }
+        Update: {
+          character_id?: string | null
+          combat_id?: string
+          created_at?: string
+          creature_id?: string | null
+          data?: NonNullable<Json>
+          id?: string
+          initiative?: number
+          kind?: string
+          life_current?: number
+          life_max?: number
+          name?: string
+          position?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "combatants_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "combatants_combat_id_fkey"
+            columns: ["combat_id"]
+            isOneToOne: false
+            referencedRelation: "combats"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "combatants_creature_id_fkey"
+            columns: ["creature_id"]
+            isOneToOne: false
+            referencedRelation: "creatures"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      combats: {
+        Row: {
+          active: boolean
+          campaign_id: string
+          created_at: string
+          id: string
+          round: number
+          turn_index: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          campaign_id: string
+          created_at?: string
+          id?: string
+          round?: number
+          turn_index?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          campaign_id?: string
+          created_at?: string
+          id?: string
+          round?: number
+          turn_index?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "combats_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conditions: {
+        Row: {
+          created_at: string
+          description: string
+          effects: NonNullable<Json>
+          id: string
+          name: string
+          owner_id: string
+          source_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          effects?: NonNullable<Json>
+          id?: string
+          name: string
+          owner_id?: string
+          source_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          effects?: NonNullable<Json>
+          id?: string
+          name?: string
+          owner_id?: string
+          source_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      creatures: {
+        Row: {
+          created_at: string
+          data: NonNullable<Json>
+          id: string
+          image: string
+          name: string
+          owner_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          image?: string
+          name: string
+          owner_id?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          image?: string
+          name?: string
+          owner_id?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       item_uses: {
         Row: {
