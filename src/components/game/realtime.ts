@@ -17,6 +17,7 @@ export function useGameRealtime(campaignId: string | null, userId: string | null
         void qc.invalidateQueries({ queryKey: ["rolls"] });
         void qc.invalidateQueries({ queryKey: ["itemUses"] });
         void qc.invalidateQueries({ queryKey: ["character"] });
+        void qc.invalidateQueries({ queryKey: ["offers"] });
       }, 150);
     };
     const channel = supabase

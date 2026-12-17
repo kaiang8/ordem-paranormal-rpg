@@ -9,6 +9,9 @@ import {
   clampResource,
   resourceKeys,
   sheetSchema,
+  itemSchema,
+  type Item,
+  type Sheet,
   type Character,
   type Campaign,
   type GameRoll,
@@ -30,8 +33,19 @@ function character(row: {
   return { ...row, sheet: applyAutomaticRules(sheetSchema.parse(row.sheet)) };
 }
 /** As anotações do agente são só do dono: nem o mestre nem os colegas as recebem. */
-function forViewer(ch: Character, viewerId: string): Character {
-  return ch.owner_id === viewerId ? ch : { ...ch, sheet: { ...ch.sheet, notes: "" } };
+function forViewer(ch: Character, viewerId: string, teammate = false): Character {
+  if (ch.owner_id === viewerId) return ch;
+  return {
+    ...ch,
+    sheet: {
+      ...ch.sheet,
+      notes: "",
+      notices: [],
+      offers: [],
+      // Itens secretos: o mestre vê, os colegas não.
+      items: teammate ? ch.sheet.items.filter((item) => !item.secret) : ch.sheet.items,
+    },
+  };
 }
 async function admin() {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -76,7 +90,7 @@ async function teammates(campaignId: string, viewerId: string, onlyId?: string) 
   if (onlyId) query = query.eq("id", onlyId);
   const { data: rows, error: rowsError } = await query.order("name").limit(100);
   check(rowsError);
-  return (rows ?? []).map((row) => forViewer(character(row), viewerId));
+  return (rows ?? []).map((row) => forViewer(character(row), viewerId, true));
 }
 export const listCharacters = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -131,6 +145,9 @@ export const saveCharacter = createServerFn({ method: "POST" })
           .object({
             updated_at: z.string().min(1).max(64),
             resources: sheetSchema.shape.resources,
+            items: sheetSchema.shape.items,
+            offers: sheetSchema.shape.offers,
+            notices: sheetSchema.shape.notices,
             campaign_id: z.uuid().nullable(),
           })
           .optional(),
@@ -167,8 +184,7 @@ export const saveCharacter = createServerFn({ method: "POST" })
       let campaignId = data.campaign_id;
       if (data.base && current.updated_at !== data.base.updated_at) {
         const stored = sheetSchema.safeParse(current.sheet);
-        if (stored.success)
-          sheet = mergeOwnerSheet(sheet, data.base.resources, stored.data.resources);
+        if (stored.success) sheet = mergeOwnerSheet(sheet, data.base, stored.data);
         if (data.campaign_id === data.base.campaign_id) campaignId = current.campaign_id;
       }
       const { data: row, error } = await context.supabase
@@ -577,4 +593,341 @@ export const createMasterRoll = createServerFn({ method: "POST" })
       .single();
     check(error);
     return row as unknown as GameRoll;
+  });
+
+/* ===== Itens: entregas do mestre, remoções, anexos e trocas entre jogadores ===== */
+type SheetRow = Database["public"]["Tables"]["characters"]["Row"];
+function notice(text: string) {
+  return { id: crypto.randomUUID(), text: text.slice(0, 300), at: new Date().toISOString() };
+}
+/**
+ * Altera a ficha de alguém pelo servidor. Confere a versão antes de gravar e tenta de novo
+ * se a ficha mudou no meio; o salvamento do dono depois junta as duas versões.
+ */
+async function mutateSheet(
+  characterId: string,
+  change: (sheet: Sheet, row: SheetRow) => Sheet | null,
+): Promise<Character | null> {
+  const db = await admin();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: row, error } = await db
+      .from("characters")
+      .select("*")
+      .eq("id", characterId)
+      .maybeSingle();
+    check(error);
+    if (!row) throw new Error("Ficha não encontrada.");
+    const next = change(sheetSchema.parse(row.sheet), row);
+    if (!next) return null;
+    const { data: saved, error: saveError } = await db
+      .from("characters")
+      .update({ sheet: JSON.parse(JSON.stringify(next)), updated_at: new Date().toISOString() })
+      .eq("id", characterId)
+      .eq("updated_at", row.updated_at)
+      .select("*")
+      .maybeSingle();
+    check(saveError);
+    if (saved) return character(saved);
+  }
+  throw new Error("A ficha estava sendo alterada ao mesmo tempo. Tente de novo.");
+}
+/** Copia imagens e anexos para a pasta do novo dono, para ele continuar tendo acesso. */
+async function copyItemFiles(item: Item, toOwner: string): Promise<Item> {
+  const bucket = (await admin()).storage.from("portraits");
+  const copy = async (path: string) => {
+    const target = `${toOwner}/items/${crypto.randomUUID()}${/-alpha$/.test(path) ? "-alpha" : ""}`;
+    const { error } = await bucket.copy(path, target);
+    if (error) throw new Error("Não foi possível copiar um anexo do item.");
+    return target;
+  };
+  return {
+    ...item,
+    image: item.image ? await copy(item.image) : "",
+    attachments: await Promise.all(
+      item.attachments.map(async (file) => ({ ...file, path: await copy(file.path) })),
+    ),
+  };
+}
+async function removeFiles(paths: string[]) {
+  const list = paths.filter(Boolean);
+  if (list.length) await (await admin()).storage.from("portraits").remove(list);
+}
+const giftItem = itemSchema;
+export const giveItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        campaign_id: z.uuid(),
+        targets: z.array(z.uuid()).min(1).max(30),
+        item: giftItem,
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const { data: campaign, error } = await context.supabase
+      .from("campaigns")
+      .select("id")
+      .eq("id", data.campaign_id)
+      .eq("owner_id", context.userId)
+      .maybeSingle();
+    check(error);
+    if (!campaign) throw new Error("Só o mestre da campanha pode dar itens.");
+    const uploaded = [data.item.image, ...data.item.attachments.map((file) => file.path)].filter(
+      Boolean,
+    );
+    if (uploaded.some((path) => !path.startsWith(`${context.userId}/`)))
+      throw new Error("Anexo inválido.");
+    const { data: targets, error: targetError } = await (
+      await admin()
+    )
+      .from("characters")
+      .select("id,owner_id")
+      .eq("campaign_id", data.campaign_id)
+      .in("id", data.targets);
+    check(targetError);
+    if (!targets?.length) throw new Error("Nenhum agente válido foi escolhido.");
+    for (const target of targets) {
+      const copied = await copyItemFiles(data.item, target.owner_id);
+      await mutateSheet(target.id, (sheet) => ({
+        ...sheet,
+        items: [
+          ...sheet.items,
+          { ...copied, id: crypto.randomUUID(), equipped: false, newFrom: "Mestre" },
+        ],
+        notices:
+          target.owner_id === context.userId
+            ? sheet.notices
+            : [notice(`O mestre te deu: ${data.item.name}`), ...sheet.notices].slice(0, 30),
+      }));
+    }
+    await removeFiles(uploaded);
+    return { delivered: targets.length };
+  });
+export const removeCharacterItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ character_id: z.uuid(), item_id: z.string().min(1).max(100) }).parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    await masterCharacter(context.supabase, context.userId, data.character_id);
+    let removed: Item | undefined;
+    const saved = await mutateSheet(data.character_id, (sheet, row) => {
+      removed = sheet.items.find((entry) => entry.id === data.item_id);
+      if (!removed) return null;
+      return {
+        ...sheet,
+        items: sheet.items.filter((entry) => entry.id !== data.item_id),
+        offers: sheet.offers.filter((offer) => offer.itemId !== data.item_id),
+        notices:
+          row.owner_id === context.userId
+            ? sheet.notices
+            : [notice(`O mestre removeu: ${removed.name}`), ...sheet.notices].slice(0, 30),
+      };
+    });
+    if (removed) await removeFiles([removed.image, ...removed.attachments.map((f) => f.path)]);
+    return saved;
+  });
+/** Links temporários das fotos e anexos dos itens que quem pediu pode ver. */
+export const signItemFiles = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const { data: row, error } = await context.supabase
+      .from("characters")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
+    check(error);
+    let items: Item[] = [];
+    if (row) items = sheetSchema.parse(row.sheet).items;
+    else {
+      const { data: target } = await (
+        await admin()
+      )
+        .from("characters")
+        .select("campaign_id")
+        .eq("id", data.id)
+        .maybeSingle();
+      const [shared] = target?.campaign_id
+        ? await teammates(target.campaign_id, context.userId, data.id)
+        : [];
+      items = shared?.sheet.items ?? [];
+    }
+    const paths = items.flatMap((item) => [item.image, ...item.attachments.map((f) => f.path)]);
+    const list = [...new Set(paths.filter(Boolean))];
+    if (list.length === 0) return {} as Record<string, string>;
+    const { data: signed } = await (
+      await admin()
+    ).storage
+      .from("portraits")
+      .createSignedUrls(list, 3600);
+    const urls: Record<string, string> = {};
+    for (const entry of signed ?? [])
+      if (entry.path && entry.signedUrl) urls[entry.path] = entry.signedUrl;
+    return urls;
+  });
+async function ownCharacter(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  characterId: string,
+) {
+  const { data: row, error } = await supabase
+    .from("characters")
+    .select("*")
+    .eq("id", characterId)
+    .eq("owner_id", userId)
+    .maybeSingle();
+  check(error);
+  if (!row) throw new Error("Esta ficha não é sua.");
+  return character(row);
+}
+export const offerItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        character_id: z.uuid(),
+        item_id: z.string().min(1).max(100),
+        quantity: z.number().int().min(1).max(999),
+        to: z.uuid(),
+        secret: z.boolean(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const giver = await ownCharacter(context.supabase, context.userId, data.character_id);
+    if (!giver.campaign_id) throw new Error("Vincule o agente a uma campanha para trocar itens.");
+    const [target] = await teammates(giver.campaign_id, context.userId, data.to);
+    if (!target) throw new Error("Esse agente não está disponível para trocas.");
+    const item = giver.sheet.items.find((entry) => entry.id === data.item_id);
+    if (!item) throw new Error("Item não encontrado.");
+    const available = Math.max(1, item.quantity);
+    if (data.quantity > available) throw new Error("Quantidade maior do que você tem.");
+    return mutateSheet(giver.id, (sheet) => ({
+      ...sheet,
+      offers: [
+        ...sheet.offers.filter((offer) => !(offer.itemId === item.id && offer.to === target.id)),
+        {
+          id: crypto.randomUUID(),
+          itemId: item.id,
+          itemName: item.name,
+          quantity: data.quantity,
+          to: target.id,
+          toName: target.name,
+          secret: data.secret,
+          at: new Date().toISOString(),
+        },
+      ].slice(-50),
+    }));
+  });
+export const incomingOffers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const receiver = await ownCharacter(context.supabase, context.userId, data.id);
+    if (!receiver.campaign_id) return [];
+    const { data: rows, error } = await (
+      await admin()
+    )
+      .from("characters")
+      .select("id,name,sheet")
+      .eq("campaign_id", receiver.campaign_id)
+      .neq("id", receiver.id)
+      .limit(100);
+    check(error);
+    return (rows ?? []).flatMap((row) =>
+      (sheetSchema.safeParse(row.sheet).data?.offers ?? [])
+        .filter((offer) => offer.to === receiver.id)
+        .map((offer) => ({ from: row.id, fromName: row.name, offer })),
+    );
+  });
+export const respondOffer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        character_id: z.uuid(),
+        from: z.uuid(),
+        offer_id: z.string().min(1).max(100),
+        accept: z.boolean(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const receiver = await ownCharacter(context.supabase, context.userId, data.character_id);
+    const state: { moved: Item | null; fullyMoved: boolean } = { moved: null, fullyMoved: false };
+    await mutateSheet(data.from, (sheet, row) => {
+      const offer = sheet.offers.find(
+        (entry) => entry.id === data.offer_id && entry.to === receiver.id,
+      );
+      if (!offer || row.campaign_id !== receiver.campaign_id) return null;
+      const offers = sheet.offers.filter((entry) => entry.id !== offer.id);
+      if (!data.accept)
+        return {
+          ...sheet,
+          offers,
+          notices: [notice(`${receiver.name} recusou: ${offer.itemName}`), ...sheet.notices].slice(
+            0,
+            30,
+          ),
+        };
+      const item = sheet.items.find((entry) => entry.id === offer.itemId);
+      if (!item || offer.quantity > Math.max(1, item.quantity))
+        return {
+          ...sheet,
+          offers,
+          notices: [
+            notice(
+              `A troca de ${offer.itemName} com ${receiver.name} não aconteceu: o item mudou.`,
+            ),
+            ...sheet.notices,
+          ].slice(0, 30),
+        };
+      const fullyMoved = item.quantity <= offer.quantity;
+      state.fullyMoved = fullyMoved;
+      state.moved = {
+        ...item,
+        quantity: item.quantity > 0 ? offer.quantity : item.quantity,
+        equipped: false,
+        secret: offer.secret,
+      };
+      return {
+        ...sheet,
+        offers: offers.filter((entry) => !(fullyMoved && entry.itemId === item.id)),
+        items: fullyMoved
+          ? sheet.items.filter((entry) => entry.id !== item.id)
+          : sheet.items.map((entry) =>
+              entry.id === item.id
+                ? { ...entry, quantity: entry.quantity - offer.quantity }
+                : entry,
+            ),
+        notices: [
+          notice(
+            `${receiver.name} aceitou: ${offer.itemName}${offer.quantity > 1 ? ` (${offer.quantity})` : ""}`,
+          ),
+          ...sheet.notices,
+        ].slice(0, 30),
+      };
+    });
+    const received = state.moved;
+    if (!received) return { accepted: false };
+    const { data: giverRow } = await (
+      await admin()
+    )
+      .from("characters")
+      .select("name")
+      .eq("id", data.from)
+      .maybeSingle();
+    const copied = await copyItemFiles(received, receiver.owner_id);
+    await mutateSheet(receiver.id, (sheet) => ({
+      ...sheet,
+      items: [
+        ...sheet.items,
+        { ...copied, id: crypto.randomUUID(), newFrom: giverRow?.name ?? "um colega" },
+      ],
+    }));
+    if (state.fullyMoved)
+      await removeFiles([received.image, ...received.attachments.map((file) => file.path)]);
+    return { accepted: true };
   });

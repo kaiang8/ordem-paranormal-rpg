@@ -300,31 +300,55 @@ export function recalculateResources(sheet: Sheet): Sheet["resources"] {
 export function applyAutomaticResources(sheet: Sheet): Sheet {
   return sheet.autoResources ? { ...sheet, resources: recalculateResources(sheet) } : sheet;
 }
-type Resources = Sheet["resources"];
+export type MergeBase = Pick<Sheet, "resources" | "items" | "offers" | "notices">;
 /**
- * Junta a ficha enviada pelo dono com a versão atual do banco sem apagar ajustes feitos
- * em paralelo (por exemplo, o mestre alterando PV/SAN/PE). Para cada recurso, o valor do
- * dono só prevalece se ele realmente mudou em relação à última versão que ele conhecia.
+ * Junção em três vias de listas com id: o que o dono mudou desde a versão que conhecia vale;
+ * o que outra pessoa (mestre, colega, servidor) incluiu ou removeu nesse meio-tempo também vale.
  */
-export function mergeOwnerSheet(incoming: Sheet, base: Resources, stored: Resources): Sheet {
+export function mergeById<T extends { id: string }>(base: T[], incoming: T[], stored: T[]): T[] {
+  const baseById = new Map(base.map((entry) => [entry.id, entry]));
+  const storedById = new Map(stored.map((entry) => [entry.id, entry]));
+  const incomingIds = new Set(incoming.map((entry) => entry.id));
+  const result: T[] = [];
+  for (const entry of incoming) {
+    const before = baseById.get(entry.id);
+    if (!before) {
+      result.push(entry); // o dono acabou de criar
+      continue;
+    }
+    const now = storedById.get(entry.id);
+    if (!now) continue; // outra pessoa removeu
+    result.push(JSON.stringify(entry) !== JSON.stringify(before) ? entry : now);
+  }
+  for (const entry of stored)
+    if (!incomingIds.has(entry.id) && !baseById.has(entry.id)) result.push(entry); // outra pessoa incluiu
+  return result;
+}
+/**
+ * Junta a ficha enviada pelo dono com a versão atual do banco sem apagar o que mudou em
+ * paralelo: PV/SAN/PE ajustados pelo mestre, itens dados ou removidos, trocas e avisos.
+ */
+export function mergeOwnerSheet(incoming: Sheet, base: MergeBase, stored: MergeBase): Sheet {
   const pick = (key: (typeof resourceKeys)[number]) => {
     const next = incoming.resources[key];
     // No modo automático, mudar atributo/NEX altera o máximo e o atual juntos (a diferença
     // se mantém); só conta como alteração do dono quando essa diferença muda.
+    const was = base.resources[key];
     const changed = incoming.autoResources
-      ? next.current - next.max !== base[key].current - base[key].max
-      : next.current !== base[key].current || next.max !== base[key].max;
+      ? next.current - next.max !== was.current - was.max
+      : next.current !== was.current || next.max !== was.max;
     if (changed) return next;
-    if (!incoming.autoResources) return stored[key];
+    const now = stored.resources[key];
+    if (!incoming.autoResources) return now;
     const max = next.max;
-    return {
-      max,
-      current: clampResource(stored[key].current + max - stored[key].max, max),
-    };
+    return { max, current: clampResource(now.current + max - now.max, max) };
   };
   return {
     ...incoming,
     resources: { life: pick("life"), sanity: pick("sanity"), effort: pick("effort") },
+    items: mergeById(base.items, incoming.items, stored.items),
+    offers: mergeById(base.offers, incoming.offers, stored.offers),
+    notices: mergeById(base.notices, incoming.notices, stored.notices),
   };
 }
 export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {

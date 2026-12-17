@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, Suspense } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { useSuspenseQuery, useQueryClient, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
@@ -28,6 +28,11 @@ import {
   Sparkles,
   BookOpen,
   RotateCcw,
+  Gift,
+  Bell,
+  FileText,
+  Send,
+  X,
   Calculator,
   TimerReset,
   ShieldCheck,
@@ -54,7 +59,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { characterQuery, campaignsQuery, rollsQuery, itemUsesQuery } from "@/lib/game.queries";
+import {
+  characterQuery,
+  campaignsQuery,
+  campaignQuery,
+  rollsQuery,
+  itemUsesQuery,
+} from "@/lib/game.queries";
 import {
   saveCharacter,
   saveCharacterResources,
@@ -62,7 +73,12 @@ import {
   createRoll,
   createMasterRoll,
   useCharacterItem,
+  offerItem,
+  incomingOffers,
+  respondOffer,
+  removeCharacterItem,
 } from "@/lib/game.functions";
+import { AttachmentPicker, DocumentViewer, useItemFiles } from "./attachments";
 import {
   attributes,
   attributeNames,
@@ -137,6 +153,12 @@ function CharacterSheet({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [temporaryOpen, setTemporaryOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [documentItem, setDocumentItem] = useState<Item | null>(null);
+  const [giveItem, setGiveItem] = useState<Item | null>(null);
+  const [giveTo, setGiveTo] = useState("");
+  const [giveQuantity, setGiveQuantity] = useState(1);
+  const [giveSecret, setGiveSecret] = useState(false);
+  const [busyTrade, setBusyTrade] = useState(false);
   const [newSkillName, setNewSkillName] = useState("");
   const [newSkillAttribute, setNewSkillAttribute] = useState<Attribute>("INT");
   const { user } = useSession();
@@ -149,6 +171,10 @@ function CharacterSheet({
   /** Colega de campanha: vê a ficha, não altera nada e rola só testes não registrados. */
   const viewer = !example && !editable && !master;
   const masterRoll = useServerFn(createMasterRoll);
+  const offer = useServerFn(offerItem);
+  const fetchOffers = useServerFn(incomingOffers);
+  const answerOffer = useServerFn(respondOffer);
+  const removeItem = useServerFn(removeCharacterItem);
   const save = useServerFn(saveCharacter);
   const saveResources = useServerFn(saveCharacterResources);
   const remove = useServerFn(deleteCharacter);
@@ -183,6 +209,9 @@ function CharacterSheet({
               base: {
                 updated_at: known.updated_at,
                 resources: known.sheet.resources,
+                items: known.sheet.items,
+                offers: known.sheet.offers,
+                notices: known.sheet.notices,
                 campaign_id: known.campaign_id,
               },
             },
@@ -201,11 +230,7 @@ function CharacterSheet({
                 latest.current.campaign_id === value.campaign_id
                   ? saved.campaign_id
                   : latest.current.campaign_id,
-              sheet: mergeOwnerSheet(
-                latest.current.sheet,
-                value.sheet.resources,
-                saved.sheet.resources,
-              ),
+              sheet: mergeOwnerSheet(latest.current.sheet, value.sheet, saved.sheet),
             };
             latest.current = merged;
             setCh(merged);
@@ -509,10 +534,93 @@ function CharacterSheet({
     }
   }
   const s = ch.sheet;
-  const signedImages = useSignedUrls(
-    ch.shared ? [] : [...s.items.map((entry) => entry.image), item?.image ?? ""],
+  // Fotos e anexos salvos vêm assinados pelo servidor (dono, mestre ou colega, conforme o acesso);
+  // os recém-enviados no editor ainda estão só na pasta do dono e são assinados por ele.
+  const savedFiles = useItemFiles(ch.id, s.items, !example);
+  const editorFiles = useSignedUrls(
+    editable && item ? [item.image, ...item.attachments.map((file) => file.path)] : [],
   );
-  const itemImages = ch.shared ? ch.shared.images : signedImages;
+  const itemImages = { ...(ch.shared?.images ?? {}), ...savedFiles, ...editorFiles };
+  const { data: offersIn = [] } = useQuery({
+    queryKey: ["offers", ch.id],
+    queryFn: () => fetchOffers({ data: { id: ch.id } }),
+    enabled: editable && !example && !!ch.campaign_id,
+  });
+  const { data: tradeCampaign } = useQuery({
+    ...campaignQuery(ch.campaign_id ?? "none"),
+    enabled: giveItem !== null && !!ch.campaign_id,
+  });
+  const tradePartners = tradeCampaign?.teammates ?? [];
+  function openGive(entry: Item) {
+    setGiveItem(entry);
+    setGiveTo("");
+    setGiveQuantity(1);
+    setGiveSecret(entry.secret);
+  }
+  async function sendOffer() {
+    if (!giveItem || !giveTo) return;
+    setBusyTrade(true);
+    try {
+      if (JSON.stringify(latest.current) !== baseline.current) await persist(latest.current);
+      await offer({
+        data: {
+          character_id: ch.id,
+          item_id: giveItem.id,
+          quantity: giveQuantity,
+          to: giveTo,
+          secret: giveSecret,
+        },
+      });
+      await qc.invalidateQueries({ queryKey: ["character", ch.id] });
+      toast.success("Oferta enviada. O item continua com você até a resposta.");
+      setGiveItem(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível oferecer o item.");
+    } finally {
+      setBusyTrade(false);
+    }
+  }
+  async function answer(from: string, offerId: string, accept: boolean) {
+    setBusyTrade(true);
+    try {
+      if (JSON.stringify(latest.current) !== baseline.current) await persist(latest.current);
+      const result = await answerOffer({
+        data: { character_id: ch.id, from, offer_id: offerId, accept },
+      });
+      toast.success(
+        !accept
+          ? "Oferta recusada."
+          : result.accepted
+            ? "Item recebido."
+            : "A oferta não estava mais disponível.",
+      );
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["offers", ch.id] }),
+        qc.invalidateQueries({ queryKey: ["character", ch.id] }),
+      ]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível responder.");
+    } finally {
+      setBusyTrade(false);
+    }
+  }
+  async function masterRemove(entry: Item) {
+    if (!window.confirm(`Remover "${entry.name}" de ${ch.name}? O jogador será avisado.`)) return;
+    try {
+      await removeItem({ data: { character_id: ch.id, item_id: entry.id } });
+      await qc.invalidateQueries({ queryKey: ["character", ch.id] });
+      toast.success("Item removido. O jogador foi avisado.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível remover.");
+    }
+  }
+  function expandItem(entry: Item) {
+    setExpanded(expanded === entry.id ? null : entry.id);
+    if (editable && entry.newFrom)
+      patchSheet({
+        items: s.items.map((x) => (x.id === entry.id ? { ...x, newFrom: "" } : x)),
+      });
+  }
   const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
   const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
   const effortLimit = effortLimitPerTurn(s);
@@ -601,6 +709,49 @@ function CharacterSheet({
           <Eye size={14} />
           Ficha de um colega: só leitura. Testes que você rolar aqui não são registrados.
         </p>
+      )}
+      {editable && !example && (s.notices.length > 0 || offersIn.length > 0) && (
+        <section className="sheet-inbox" aria-label="Avisos e ofertas">
+          {offersIn.map(({ from, fromName, offer: incoming }) => (
+            <div className="inbox-row offer" key={incoming.id}>
+              <Gift size={15} />
+              <span>
+                <strong>{fromName}</strong> quer te dar: <strong>{incoming.itemName}</strong>
+                {incoming.quantity > 1 ? ` (${incoming.quantity})` : ""}
+                {incoming.secret ? " · secreto" : ""}
+              </span>
+              <Button
+                size="sm"
+                disabled={busyTrade}
+                onClick={() => void answer(from, incoming.id, true)}
+              >
+                <Check /> Aceitar
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busyTrade}
+                onClick={() => void answer(from, incoming.id, false)}
+              >
+                Recusar
+              </Button>
+            </div>
+          ))}
+          {s.notices.map((entry) => (
+            <div className="inbox-row" key={entry.id}>
+              <Bell size={14} />
+              <span>{entry.text}</span>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Dispensar aviso"
+                onClick={() => patchSheet({ notices: s.notices.filter((x) => x.id !== entry.id) })}
+              >
+                <X />
+              </Button>
+            </div>
+          ))}
+        </section>
       )}
       {master && !editable && (
         <p className="viewer-note">
@@ -1109,7 +1260,7 @@ function CharacterSheet({
                         size="icon"
                         title="Expandir informações"
                         aria-label={`Expandir ${i.name}`}
-                        onClick={() => setExpanded(expanded === i.id ? null : i.id)}
+                        onClick={() => expandItem(i)}
                       >
                         <ChevronDown className={expanded === i.id ? "rotate-180" : ""} />
                       </Button>
@@ -1121,7 +1272,13 @@ function CharacterSheet({
                         />
                       )}
                       <div className="item-summary">
-                        <h3>{i.name}</h3>
+                        <h3>
+                          {i.name}
+                          {i.newFrom && editable && (
+                            <span className="item-badge new">Novo · de {i.newFrom}</span>
+                          )}
+                          {i.secret && <span className="item-badge">Secreto</span>}
+                        </h3>
                         <p>
                           {(tab === "combate" || tab === "inventario") && (
                             <span className="item-kind">
@@ -1129,7 +1286,9 @@ function CharacterSheet({
                                 ? "EQUIPAMENTO"
                                 : i.itemType === "consumable"
                                   ? "CONSUMÍVEL"
-                                  : "ITEM COMUM"}
+                                  : i.itemType === "document"
+                                    ? "DOCUMENTO"
+                                    : "ITEM COMUM"}
                             </span>
                           )}
                           {i.expression && (
@@ -1163,6 +1322,17 @@ function CharacterSheet({
                         </p>
                       </div>
                       <div className="item-actions">
+                        {i.attachments.length > 0 && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            title={`Abrir anexos de ${i.name}`}
+                            onClick={() => setDocumentItem(i)}
+                          >
+                            <FileText />
+                            {i.attachments.length > 1 ? `${i.attachments.length} anexos` : "Abrir"}
+                          </Button>
+                        )}
                         {isUsableItem(i) && (
                           <Button
                             variant="outline"
@@ -1236,8 +1406,54 @@ function CharacterSheet({
                         >
                           <Pencil size={13} />
                         </Button>
+                        {editable &&
+                          !example &&
+                          ch.campaign_id &&
+                          (i.kind === "combate" || i.kind === "inventario") && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={`Dar ${i.name} para um colega`}
+                              aria-label={`Dar ${i.name} para um colega`}
+                              onClick={() => openGive(i)}
+                            >
+                              <Send size={13} />
+                            </Button>
+                          )}
+                        {master && !editable && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive"
+                            title={`Remover ${i.name} (o jogador é avisado)`}
+                            aria-label={`Remover ${i.name}`}
+                            onClick={() => void masterRemove(i)}
+                          >
+                            <Trash2 size={13} />
+                          </Button>
+                        )}
                       </div>
                     </div>
+                    {editable &&
+                      s.offers
+                        .filter((pending) => pending.itemId === i.id)
+                        .map((pending) => (
+                          <p className="item-offer" key={pending.id}>
+                            <Send size={12} /> Oferecido a {pending.toName}
+                            {pending.quantity > 1 ? ` (${pending.quantity})` : ""}, aguardando
+                            resposta.
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchSheet({
+                                  offers: s.offers.filter((x) => x.id !== pending.id),
+                                })
+                              }
+                            >
+                              Cancelar
+                            </button>
+                          </p>
+                        ))}
                     {expanded === i.id && (
                       <p className="item-description">
                         {i.description || "Sem informações adicionais."}
@@ -1700,8 +1916,29 @@ function CharacterSheet({
                     { value: "equipment", label: "Equipamento — pode ser equipado" },
                     { value: "consumable", label: "Consumível — apenas usar" },
                     { value: "common", label: "Item comum — sem ação" },
+                    { value: "document", label: "Documento — pista com anexos" },
                   ]}
                 />
+              )}
+              {(item.kind === "combate" || item.kind === "inventario") && (
+                <>
+                  <AttachmentPicker
+                    value={item.attachments}
+                    onChange={(attachments) => setItem({ ...item, attachments })}
+                    urls={itemImages}
+                    userId={user?.id}
+                    folder="items"
+                    disabled={!editable || example}
+                  />
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={item.secret}
+                      onChange={(e) => setItem({ ...item, secret: e.target.checked })}
+                    />
+                    Secreto: os colegas de campanha não veem este item (o mestre vê)
+                  </label>
+                </>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <Field
@@ -1845,6 +2082,64 @@ function CharacterSheet({
               )}
             </>
           )}
+        </DialogContent>
+      </Dialog>
+      <DocumentViewer item={documentItem} urls={itemImages} onClose={() => setDocumentItem(null)} />
+      <Dialog
+        open={giveItem !== null}
+        onOpenChange={(open) => {
+          if (!open && !busyTrade) setGiveItem(null);
+        }}
+      >
+        <DialogContent className="editor-modal">
+          <DialogTitle>Dar {giveItem?.name}</DialogTitle>
+          <DialogDescription>
+            O colega precisa aceitar. Até lá, o item continua com você.
+          </DialogDescription>
+          {!tradeCampaign ? (
+            <LoaderCircle className="animate-spin" />
+          ) : tradePartners.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Nenhum colega da campanha tem agente vinculado ainda.
+            </p>
+          ) : (
+            <Choice
+              label="Para quem"
+              value={giveTo}
+              onChange={setGiveTo}
+              options={[
+                { value: "", label: "Escolha um agente" },
+                ...tradePartners.map((partner) => ({
+                  value: partner.id,
+                  label: `${partner.name} (${partner.sheet.player || "Jogador"})`,
+                })),
+              ]}
+            />
+          )}
+          {giveItem && giveItem.quantity > 1 && (
+            <Field
+              label={`Quantidade (você tem ${giveItem.quantity})`}
+              type="number"
+              value={giveQuantity}
+              onChange={(v) =>
+                setGiveQuantity(
+                  Math.max(1, Math.min(giveItem.quantity, Math.round(Number(v)) || 1)),
+                )
+              }
+            />
+          )}
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={giveSecret}
+              onChange={(e) => setGiveSecret(e.target.checked)}
+            />
+            Secreto: na ficha de quem receber, os outros colegas não verão este item
+          </label>
+          <Button disabled={busyTrade || !giveTo} onClick={() => void sendOffer()}>
+            {busyTrade ? <LoaderCircle className="animate-spin" /> : <Send />}
+            Oferecer item
+          </Button>
         </DialogContent>
       </Dialog>
       <ImageCropDialog

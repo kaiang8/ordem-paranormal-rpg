@@ -19,7 +19,7 @@ describe("Salvamento sem apagar ajustes do mestre", () => {
     const base = combatente();
     const stored = { ...base.resources, life: { ...base.resources.life, current: 5 } };
     const incoming = { ...base, notes: "Anotação nova" };
-    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    const merged = mergeOwnerSheet(incoming, base, { ...base, resources: stored });
     expect(merged.resources.life.current).toBe(5);
     expect(merged.notes).toBe("Anotação nova");
   });
@@ -30,7 +30,7 @@ describe("Salvamento sem apagar ajustes do mestre", () => {
       ...base,
       resources: { ...base.resources, effort: { ...base.resources.effort, current: 0 } },
     };
-    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    const merged = mergeOwnerSheet(incoming, base, { ...base, resources: stored });
     expect(merged.resources.effort.current).toBe(0);
     expect(merged.resources.life.current).toBe(5);
   });
@@ -42,14 +42,17 @@ describe("Salvamento sem apagar ajustes do mestre", () => {
       ...base,
       attributes: { ...base.attributes, VIG: base.attributes.VIG + 1 },
     });
-    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    const merged = mergeOwnerSheet(incoming, base, { ...base, resources: stored });
     expect(merged.resources.life.max).toBe(incoming.resources.life.max);
     expect(merged.resources.life.current).toBe(incoming.resources.life.max - 10);
   });
   it("no modo manual, mantém o valor do banco quando o dono não mexeu", () => {
     const base = { ...combatente(), autoResources: false };
     const stored = { ...base.resources, sanity: { max: 30, current: 3 } };
-    const merged = mergeOwnerSheet({ ...base, track: "Aniquilador" }, base.resources, stored);
+    const merged = mergeOwnerSheet({ ...base, track: "Aniquilador" }, base, {
+      ...base,
+      resources: stored,
+    });
     expect(merged.resources.sanity).toEqual({ max: 30, current: 3 });
   });
 });
@@ -145,5 +148,36 @@ describe("Homebrew: Devoto e bônus", () => {
       carryCapacity({ ...sheet, attributes: { ...sheet.attributes, FOR: 2 }, carryBonus: 5 }),
     ).toBe(15);
     expect(effortLimitPerTurn({ nex: 35, effortLimitBonus: 3 })).toBe(10);
+  });
+});
+describe("Junção de itens no salvamento", () => {
+  const entry = (id: string, name = id) => ({ id, name });
+  it("mantém item dado pelo mestre enquanto o dono editava outro", async () => {
+    const { mergeById } = await import("@/lib/game");
+    const base = [entry("a"), entry("b")];
+    const incoming = [entry("a", "a editado"), entry("b")];
+    const stored = [entry("a"), entry("b"), entry("presente")];
+    expect(mergeById(base, incoming, stored).map((x) => x.name)).toEqual([
+      "a editado",
+      "b",
+      "presente",
+    ]);
+  });
+  it("respeita item removido pelo mestre e item apagado pelo dono", async () => {
+    const { mergeById } = await import("@/lib/game");
+    const base = [entry("a"), entry("b"), entry("c")];
+    const incoming = [entry("a"), entry("b")]; // dono apagou c
+    const stored = [entry("a"), entry("c")]; // mestre removeu b
+    expect(mergeById(base, incoming, stored).map((x) => x.id)).toEqual(["a"]);
+  });
+  it("mantém item criado pelo dono e o novo valor vindo de fora", async () => {
+    const { mergeById } = await import("@/lib/game");
+    const base = [entry("a")];
+    const incoming = [entry("a"), entry("novo")];
+    const stored = [entry("a", "a mudado por troca")];
+    expect(mergeById(base, incoming, stored).map((x) => x.name)).toEqual([
+      "a mudado por troca",
+      "novo",
+    ]);
   });
 });

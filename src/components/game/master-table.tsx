@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowUpRight, Dices, Footprints, Shield } from "lucide-react";
+import { ArrowUpRight, Dices, Footprints, Gift, Shield } from "lucide-react";
+import { GiveItemDialog } from "./give-item";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { campaignQuery, itemUsesQuery, rollsQuery } from "@/lib/game.queries";
@@ -41,6 +42,7 @@ export function MasterTablePage({ id }: { id: string }) {
   useGameRealtime(id, user?.id ?? null);
   const { campaign, characters, isMaster } = data;
   const portraits = useSignedUrls(characters.map((c) => c.sheet.portrait));
+  const [giving, setGiving] = useState(false);
   if (!isMaster)
     return (
       <main className="page-wrap">
@@ -61,11 +63,22 @@ export function MasterTablePage({ id }: { id: string }) {
           <h1>{campaign.name}</h1>
           <p>Ajuste recursos e role testes pelos agentes sem abrir cada ficha.</p>
         </div>
-        <p className="master-audience">
-          Rolagens nas fichas dos jogadores aparecem para todos, marcadas como do mestre. Nas suas
-          próprias fichas elas ficam em segredo.
-        </p>
+        <div className="master-header-actions">
+          <Button onClick={() => setGiving(true)} disabled={characters.length === 0}>
+            <Gift /> Dar item
+          </Button>
+          <p className="master-audience">
+            Rolagens nas fichas dos jogadores aparecem para todos, marcadas como do mestre. Nas suas
+            próprias fichas elas ficam em segredo.
+          </p>
+        </div>
       </div>
+      <GiveItemDialog
+        campaignId={id}
+        characters={characters}
+        open={giving}
+        onOpenChange={setGiving}
+      />
       <div className="master-layout">
         <section className="master-agents" aria-label="Agentes da campanha">
           {characters.length === 0 ? (
