@@ -8,6 +8,13 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "@fontsource/special-elite/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-sans/latin-700.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -156,8 +163,9 @@
 }
 
 @theme inline {
-  --font-sans: "Manrope", sans-serif;
-  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-display: "Special Elite", "Courier New", monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --color-life: var(--life);
   --color-sanity: var(--sanity);
   --color-effort: var(--effort);
@@ -165,32 +173,39 @@
 }
 :root,
 .dark {
-  --radius: 0.4rem;
-  --background: oklch(0.145 0.004 260);
-  --foreground: oklch(0.93 0.008 80);
-  --card: oklch(0.188 0.005 260);
+  /* Eclipse · estilo Dossiê: papel envelhecido sobre preto, âmbar de lamparina */
+  --radius: 0.15rem;
+  --background: oklch(0.155 0.006 75);
+  --foreground: oklch(0.93 0.018 85);
+  --card: oklch(0.195 0.008 75);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.205 0.005 260);
+  --popover: oklch(0.21 0.009 75);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.69 0.18 35);
-  --primary-foreground: oklch(0.14 0.015 30);
-  --secondary: oklch(0.235 0.006 260);
+  --primary: oklch(0.76 0.14 72);
+  --primary-foreground: oklch(0.16 0.02 70);
+  --secondary: oklch(0.24 0.01 75);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(0.205 0.005 260);
-  --muted-foreground: oklch(0.62 0.008 260);
-  --accent: oklch(0.25 0.006 260);
+  --muted: oklch(0.215 0.008 75);
+  --muted-foreground: oklch(0.71 0.025 85);
+  --accent: oklch(0.255 0.011 75);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.68 0.19 26);
+  --destructive: oklch(0.67 0.15 32);
   --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.295 0.006 260);
-  --input: oklch(0.32 0.006 260);
+  --border: oklch(0.31 0.014 75);
+  --input: oklch(0.34 0.014 75);
   --ring: var(--primary);
-  --life: oklch(0.69 0.17 26);
-  --sanity: oklch(0.75 0.115 170);
-  --effort: oklch(0.8 0.125 82);
-  --overlay: oklch(0.1 0.003 260);
-  --shadow-card: 0 8px 25px oklch(0.06 0 0 / 0.2);
-  --shadow-modal: 0 25px 80px oklch(0.03 0 0 / 0.5);
+  --life: oklch(0.68 0.16 25);
+  --sanity: oklch(0.77 0.11 165);
+  --effort: oklch(0.8 0.13 82);
+  --overlay: oklch(0.1 0.004 75);
+  --stamp: oklch(0.66 0.14 33);
+  --attr-agi: oklch(0.79 0.12 160);
+  --attr-for: oklch(0.7 0.16 25);
+  --attr-int: oklch(0.73 0.12 255);
+  --attr-pre: oklch(0.72 0.15 305);
+  --attr-vig: oklch(0.8 0.12 75);
+  --shadow-card: 0 8px 25px oklch(0.06 0 0 / 0.25);
+  --shadow-modal: 0 25px 80px oklch(0.03 0 0 / 0.55);
 }
 * {
   letter-spacing: 0;
@@ -2349,4 +2364,82 @@ input[type="number"]::-webkit-inner-spin-button {
   .skill-row select.skill-training {
     font-size: 10px;
   }
+}
+
+/* ===== Eclipse · identidade Dossiê ===== */
+.attr-AGI {
+  --attr: var(--attr-agi);
+}
+.attr-FOR {
+  --attr: var(--attr-for);
+}
+.attr-INT {
+  --attr: var(--attr-int);
+}
+.attr-PRE {
+  --attr: var(--attr-pre);
+}
+.attr-VIG {
+  --attr: var(--attr-vig);
+}
+.skill-badge {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--attr);
+  border: 1px solid color-mix(in oklch, var(--attr) 75%, transparent);
+  background: color-mix(in oklch, var(--attr) 13%, transparent);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.skill-roll .skill-badge svg {
+  width: 13px;
+  height: 13px;
+  opacity: 1;
+}
+.skill-roll:hover .skill-badge,
+.skill-roll:focus-visible .skill-badge {
+  background: color-mix(in oklch, var(--attr) 30%, transparent);
+  box-shadow: 0 0 12px color-mix(in oklch, var(--attr) 45%, transparent);
+}
+.skill-row.trained .skill-roll {
+  color: var(--primary);
+}
+.skill-row {
+  color: var(--foreground);
+}
+.skill-row.trained {
+  color: var(--primary);
+}
+.eclipse-mark {
+  flex-shrink: 0;
+}
+.section-label h2,
+.content-heading h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+h1,
+.brand {
+  font-weight: 400;
+}
+.brand {
+  letter-spacing: 0.22em;
+  color: var(--foreground);
+}
+.brand-caption {
+  letter-spacing: 0.18em;
+  color: var(--muted-foreground);
+}
+.roll-total,
+.resource-heading span:last-child,
+.nex-pill strong,
+.stat-pair strong {
+  font-family: var(--font-mono);
 }

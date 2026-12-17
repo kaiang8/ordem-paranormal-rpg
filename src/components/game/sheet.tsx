@@ -17,7 +17,6 @@ import {
   Trash2,
   Check,
   LoaderCircle,
-  Fingerprint,
   Camera,
   ChevronDown,
   Lock,
@@ -34,6 +33,8 @@ import {
   Backpack,
   Play,
 } from "lucide-react";
+import { EclipseMark } from "./eclipse-mark";
+import { SkillBadge } from "./skill-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -537,7 +538,7 @@ function CharacterSheet({
       </div>
       <section className="sheet-identity">
         <div className="portrait">
-          <Fingerprint size={48} strokeWidth={1} />
+          <EclipseMark size={48} strokeWidth={1} />
           {portrait && <img src={portrait} alt={`Retrato de ${ch.name}`} />}
           <Button
             variant="ghost"
@@ -643,7 +644,7 @@ function CharacterSheet({
         <aside className="attribute-panel">
           <div className="section-label">
             <h2>Atributos</h2>
-            <Fingerprint size={16} />
+            <EclipseMark size={16} />
           </div>
           <div className="attribute-wheel">
             <svg viewBox="0 0 300 270" aria-hidden="true">
@@ -652,7 +653,7 @@ function CharacterSheet({
               <circle cx="150" cy="145" r="66" strokeDasharray="2 7" />
             </svg>
             <span className="wheel-center">
-              <Fingerprint size={46} strokeWidth={0.8} />
+              <EclipseMark size={46} strokeWidth={0.8} />
             </span>
             {attributes.map((key, index) => (
               <Button
@@ -870,7 +871,7 @@ function CharacterSheet({
                       )
                     }
                   >
-                    <Dices size={13} />
+                    <SkillBadge name={skill.name} attribute={skill.attribute} />
                     <span>{skill.name}</span>
                   </Button>
                   <span className="skill-attribute">{skill.attribute}</span>
@@ -1114,7 +1115,7 @@ function CharacterSheet({
                 ))}
               {s.items.filter((i) => i.kind === tab).length === 0 && (
                 <div className="empty-items">
-                  <Fingerprint size={35} strokeWidth={0.7} />
+                  <EclipseMark size={35} strokeWidth={0.7} />
                   <p>Nenhum registro neste dossiê.</p>
                 </div>
               )}

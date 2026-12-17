@@ -10,13 +10,13 @@ import {
   ArrowUpRight,
   Shield,
   LoaderCircle,
-  Fingerprint,
   Pencil,
   Trash2,
   LogOut,
   RefreshCw,
   UserMinus,
 } from "lucide-react";
+import { EclipseMark } from "./eclipse-mark";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -91,7 +91,7 @@ export function CampaignsPage() {
         {data.map((c) => (
           <Link key={c.id} to="/campanhas/$id" params={{ id: c.id }} className="campaign-card">
             <span className="eyebrow">
-              <Fingerprint size={18} />
+              <EclipseMark size={18} />
               {c.owner_id === user?.id ? "MESTRE" : "JOGADOR"}
             </span>
             <h2>
@@ -320,7 +320,7 @@ export function CampaignPage({ id }: { id: string }) {
           </div>
           {characters.length === 0 ? (
             <div className="campaign-empty compact">
-              <Fingerprint size={40} strokeWidth={1} />
+              <EclipseMark size={40} strokeWidth={1} />
               <p>Vincule um agente pela sua ficha.</p>
               <Button variant="outline" asChild>
                 <Link to="/personagens">Abrir agentes</Link>

@@ -84,13 +84,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Limiar — Arquivo paranormal" },
+      { title: "Eclipse — Arquivo paranormal" },
       {
         name: "description",
         content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas.",
       },
-      { name: "author", content: "Limiar" },
-      { property: "og:title", content: "Limiar — Arquivo paranormal" },
+      { name: "author", content: "Eclipse" },
+      { property: "og:title", content: "Eclipse — Arquivo paranormal" },
       {
         property: "og:description",
         content: "Fichas interativas de Ordem Paranormal para suas histórias e campanhas.",
@@ -101,13 +101,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap",
-      },
-      {
-        rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "alternate icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
   shellComponent: RootShell,

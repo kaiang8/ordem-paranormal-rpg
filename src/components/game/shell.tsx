@@ -1,6 +1,7 @@
 import { Link, useNavigate, useLocation } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fingerprint, Users, Files, LogOut, ArrowUpRight, Radio } from "lucide-react";
+import { Users, Files, LogOut, ArrowUpRight, Radio } from "lucide-react";
+import { EclipseMark } from "./eclipse-mark";
 import { Button } from "@/components/ui/button";
 import { useSession } from "./session";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,9 +20,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="app-shell">
       <header className="app-header">
         <Link to="/" className="brand">
-          <Fingerprint size={33} strokeWidth={1.3} />
+          <EclipseMark size={33} strokeWidth={1.3} />
           <span>
-            LIMIAR<span className="brand-caption">ARQUIVO PARANORMAL</span>
+            ECLIPSE<span className="brand-caption">ARQUIVO PARANORMAL</span>
           </span>
         </Link>
         <nav className="main-nav">
@@ -73,7 +74,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {children}
       <footer className="app-footer">
         <span>
-          <Fingerprint size={15} /> LIMIAR
+          <EclipseMark size={15} /> ECLIPSE
         </span>
         <span>O outro lado está mais perto do que parece.</span>
         <span>ARQUIVO / 01</span>

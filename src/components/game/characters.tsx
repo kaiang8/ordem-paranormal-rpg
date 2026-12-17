@@ -7,12 +7,12 @@ import {
   ArrowUpRight,
   Upload,
   Search,
-  Fingerprint,
   Shield,
   ChevronRight,
   FolderOpen,
   LoaderCircle,
 } from "lucide-react";
+import { EclipseMark } from "./eclipse-mark";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,7 +95,7 @@ function CharacterList({
       setName(parsed.name);
       setModal(true);
     } catch {
-      toast.error("Formato não reconhecido. Use uma ficha exportada pelo Limiar.");
+      toast.error("Formato não reconhecido. Use uma ficha exportada pelo Eclipse.");
     }
     event.target.value = "";
   }
@@ -129,7 +129,7 @@ function CharacterList({
           <span className="banner-detail">Seus agentes. Suas histórias. Seu outro lado.</span>
         </div>
         <div className="banner-stamp">
-          <Fingerprint size={50} strokeWidth={1} />
+          <EclipseMark size={50} strokeWidth={1} />
           <span>
             DOCUMENTO
             <br />
@@ -265,7 +265,7 @@ function AgentCard({
         <span className="agent-number">AGENTE / {(index + 1).toString().padStart(2, "0")}</span>
         {!portrait && (
           <div className="agent-emblem">
-            <Fingerprint size={65} strokeWidth={0.75} />
+            <EclipseMark size={65} strokeWidth={0.75} />
           </div>
         )}
         <span className="nex-badge">NEX {sheet.nex}%</span>

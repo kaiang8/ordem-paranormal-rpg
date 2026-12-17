@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "@tanstack/react-router";
-import { Fingerprint, ArrowRight, LoaderCircle, Mail, Shield } from "lucide-react";
+import { LogIn, ArrowRight, LoaderCircle, Mail, Shield } from "lucide-react";
+import { EclipseMark } from "./eclipse-mark";
 import { Button } from "@/components/ui/button";
 import { Field } from "./fields";
 import { supabase } from "@/integrations/supabase/client";
@@ -72,7 +73,7 @@ export function AuthPage() {
   return (
     <main className="auth-page">
       <div className="auth-heading">
-        <Fingerprint size={56} strokeWidth={0.8} />
+        <EclipseMark size={56} strokeWidth={0.8} />
         <span className="eyebrow">ACESSO AO ARQUIVO</span>
         <h1>
           {mode === "signup"
@@ -104,7 +105,7 @@ export function AuthPage() {
               onClick={() => void social("lovable")}
               disabled={busy}
             >
-              <Fingerprint />
+              <LogIn />
               Continuar com Lovable
             </Button>
             <div className="auth-divider">OU COM E-MAIL</div>
@@ -207,7 +208,7 @@ export function ResetPasswordPage() {
   return (
     <main className="auth-page">
       <div className="auth-heading">
-        <Fingerprint size={50} />
+        <EclipseMark size={50} />
         <h1>Nova senha.</h1>
       </div>
       {valid ? (

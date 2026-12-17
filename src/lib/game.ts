@@ -477,9 +477,9 @@ export function exportCharacter(character: Character) {
 export function metadata(title: string, description: string, image?: string) {
   return {
     meta: [
-      { title: `${title} — Limiar` },
+      { title: `${title} — Eclipse` },
       { name: "description", content: description },
-      { property: "og:title", content: `${title} — Limiar` },
+      { property: "og:title", content: `${title} — Eclipse` },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
