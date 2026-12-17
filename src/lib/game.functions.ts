@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
   applyAutomaticRules,
+  mergeOwnerSheet,
   sheetSchema,
   type Character,
   type Campaign,
@@ -58,27 +59,69 @@ export const saveCharacter = createServerFn({ method: "POST" })
         name: z.string().min(1).max(120),
         sheet: sheetSchema,
         campaign_id: z.uuid().nullable(),
+        // Última versão do servidor que o navegador conhecia; permite juntar alterações
+        // feitas em paralelo (ex.: mestre ajustando PV/SAN/PE) em vez de sobrescrevê-las.
+        base: z
+          .object({
+            updated_at: z.string().min(1).max(64),
+            resources: sheetSchema.shape.resources,
+            campaign_id: z.uuid().nullable(),
+          })
+          .optional(),
       })
       .parse(input),
   )
   .handler(async ({ context, data }) => {
-    const values = {
-      name: data.name,
-      sheet: JSON.parse(JSON.stringify(data.sheet)),
-      campaign_id: data.campaign_id,
-      updated_at: new Date().toISOString(),
-    };
-    const query = data.id
-      ? context.supabase
-          .from("characters")
-          .update(values)
-          .eq("id", data.id)
-          .eq("owner_id", context.userId)
-      : context.supabase.from("characters").insert({ ...values, owner_id: context.userId });
-    const { data: row, error } = await query.select("*").single();
-    check(error);
-    if (!row) throw new Error("Ficha não encontrada.");
-    return character(row);
+    if (!data.id) {
+      const { data: row, error } = await context.supabase
+        .from("characters")
+        .insert({
+          name: data.name,
+          sheet: JSON.parse(JSON.stringify(applyAutomaticRules(data.sheet))),
+          campaign_id: data.campaign_id,
+          updated_at: new Date().toISOString(),
+          owner_id: context.userId,
+        })
+        .select("*")
+        .single();
+      check(error);
+      if (!row) throw new Error("Ficha não encontrada.");
+      return character(row);
+    }
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const { data: current, error: readError } = await context.supabase
+        .from("characters")
+        .select("id,sheet,campaign_id,updated_at")
+        .eq("id", data.id)
+        .eq("owner_id", context.userId)
+        .maybeSingle();
+      check(readError);
+      if (!current) throw new Error("Ficha não encontrada.");
+      let sheet = data.sheet;
+      let campaignId = data.campaign_id;
+      if (data.base && current.updated_at !== data.base.updated_at) {
+        const stored = sheetSchema.safeParse(current.sheet);
+        if (stored.success)
+          sheet = mergeOwnerSheet(sheet, data.base.resources, stored.data.resources);
+        if (data.campaign_id === data.base.campaign_id) campaignId = current.campaign_id;
+      }
+      const { data: row, error } = await context.supabase
+        .from("characters")
+        .update({
+          name: data.name,
+          sheet: JSON.parse(JSON.stringify(applyAutomaticRules(sheet))),
+          campaign_id: campaignId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", data.id)
+        .eq("owner_id", context.userId)
+        .eq("updated_at", current.updated_at)
+        .select("*")
+        .maybeSingle();
+      check(error);
+      if (row) return character(row);
+    }
+    throw new Error("A ficha foi alterada em outro lugar ao mesmo tempo. Tente salvar novamente.");
   });
 export const saveCharacterResources = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -272,4 +315,102 @@ export const createRoll = createServerFn({ method: "POST" })
       .single();
     check(re);
     return row as unknown as GameRoll;
+  });
+const campaignInput = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(120),
+  description: z.string().max(5000),
+});
+export const updateCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => campaignInput.parse(input))
+  .handler(async ({ context, data }) => {
+    const { data: row, error } = await context.supabase
+      .from("campaigns")
+      .update({ name: data.name, description: data.description })
+      .eq("id", data.id)
+      .eq("owner_id", context.userId)
+      .select("*")
+      .maybeSingle();
+    check(error);
+    if (!row) throw new Error("Só o mestre pode editar esta campanha.");
+    return row as Campaign;
+  });
+export const deleteCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    // Fichas vinculadas voltam a ser independentes (ON DELETE SET NULL); rolagens,
+    // usos e membros da campanha são apagados junto (ON DELETE CASCADE).
+    const { data: rows, error } = await context.supabase
+      .from("campaigns")
+      .delete()
+      .eq("id", data.id)
+      .eq("owner_id", context.userId)
+      .select("id");
+    check(error);
+    if (!rows || rows.length === 0) throw new Error("Só o mestre pode excluir esta campanha.");
+    return true;
+  });
+async function detachPlayer(campaignId: string, userId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error: unlinkError } = await supabaseAdmin
+    .from("characters")
+    .update({ campaign_id: null, updated_at: new Date().toISOString() })
+    .eq("campaign_id", campaignId)
+    .eq("owner_id", userId);
+  check(unlinkError);
+  const { error } = await supabaseAdmin
+    .from("campaign_members")
+    .delete()
+    .eq("campaign_id", campaignId)
+    .eq("user_id", userId);
+  check(error);
+}
+export const leaveCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const { data: campaign, error } = await context.supabase
+      .from("campaigns")
+      .select("id,owner_id")
+      .eq("id", data.id)
+      .maybeSingle();
+    check(error);
+    if (!campaign) throw new Error("Campanha não encontrada.");
+    if (campaign.owner_id === context.userId)
+      throw new Error("O mestre não pode sair da própria campanha. Exclua-a se preferir.");
+    await detachPlayer(data.id, context.userId);
+    return true;
+  });
+export const removeCampaignPlayer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ campaign_id: z.uuid(), user_id: z.uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { data: campaign, error } = await context.supabase
+      .from("campaigns")
+      .select("id,owner_id")
+      .eq("id", data.campaign_id)
+      .eq("owner_id", context.userId)
+      .maybeSingle();
+    check(error);
+    if (!campaign) throw new Error("Só o mestre pode remover jogadores.");
+    if (data.user_id === context.userId) throw new Error("Você não pode remover a si mesmo.");
+    await detachPlayer(data.campaign_id, data.user_id);
+    return true;
+  });
+export const regenerateCampaignInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const { data: row, error } = await context.supabase
+      .from("campaigns")
+      .update({ invite_code: crypto.randomUUID() })
+      .eq("id", data.id)
+      .eq("owner_id", context.userId)
+      .select("*")
+      .maybeSingle();
+    check(error);
+    if (!row) throw new Error("Só o mestre pode trocar o convite.");
+    return row as Campaign;
   });

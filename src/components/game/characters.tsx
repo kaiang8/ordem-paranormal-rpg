@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -27,6 +27,7 @@ import {
   type Character,
 } from "@/lib/game";
 import { saveCharacter } from "@/lib/game.functions";
+import { supabase } from "@/integrations/supabase/client";
 import scenery from "@/assets/observatory.asset.json";
 import { Field, Choice } from "./fields";
 import { useSession } from "./session";
@@ -236,14 +237,37 @@ function AgentCard({
   example?: boolean;
 }) {
   const sheet = character.sheet;
+  const [portrait, setPortrait] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (example || !sheet.portrait) {
+      setPortrait("");
+      return;
+    }
+    void supabase.storage
+      .from("portraits")
+      .createSignedUrl(sheet.portrait, 3600)
+      .then(({ data }) => {
+        if (active) setPortrait(data?.signedUrl ?? "");
+      });
+    return () => {
+      active = false;
+    };
+  }, [example, sheet.portrait]);
   const inner = (
     <>
       <div className="agent-cover">
-        <img src={scenery.url} alt="" />
+        {portrait ? (
+          <img src={portrait} alt={`Retrato de ${character.name}`} className="agent-portrait" />
+        ) : (
+          <img src={scenery.url} alt="" />
+        )}
         <span className="agent-number">AGENTE / {(index + 1).toString().padStart(2, "0")}</span>
-        <div className="agent-emblem">
-          <Fingerprint size={65} strokeWidth={0.75} />
-        </div>
+        {!portrait && (
+          <div className="agent-emblem">
+            <Fingerprint size={65} strokeWidth={0.75} />
+          </div>
+        )}
         <span className="nex-badge">NEX {sheet.nex}%</span>
       </div>
       <div className="agent-body">

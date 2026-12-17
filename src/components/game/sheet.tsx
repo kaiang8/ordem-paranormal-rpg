@@ -56,6 +56,13 @@ import {
   exampleCharacter,
   applyAutomaticRules,
   automaticDefense,
+  mergeOwnerSheet,
+  trainingDegrees,
+  trainingLabel,
+  isDefaultSkill,
+  effortLimitPerTurn,
+  carryCapacity,
+  carriedLoad,
   effectiveAttribute,
   isEquipment,
   isUsableItem,
@@ -70,6 +77,7 @@ import {
   type GameRoll,
   type ItemUse,
   type ResourceCosts,
+  type Attribute,
 } from "@/lib/game";
 import { validateExpression, rollDice } from "@/lib/dice";
 import { supabase } from "@/integrations/supabase/client";
@@ -109,6 +117,9 @@ function CharacterSheet({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [temporaryOpen, setTemporaryOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [newSkillName, setNewSkillName] = useState("");
+  const [newSkillAttribute, setNewSkillAttribute] = useState<Attribute>("INT");
   const { user } = useSession();
   const editable = example || user?.id === ch.owner_id;
   const master =
@@ -136,15 +147,43 @@ function CharacterSheet({
     queue.current = queue.current.then(async () => {
       try {
         if (editable) {
-          await save({
+          const known = JSON.parse(baseline.current) as Character;
+          const saved = await save({
             data: {
               id: value.id,
               name: value.name,
               sheet: value.sheet,
               campaign_id: value.campaign_id,
+              base: {
+                updated_at: known.updated_at,
+                resources: known.sheet.resources,
+                campaign_id: known.campaign_id,
+              },
             },
           });
-          baseline.current = JSON.stringify(value);
+          baseline.current = JSON.stringify(saved);
+          if (JSON.stringify(latest.current) === JSON.stringify(value)) {
+            latest.current = saved;
+            setCh(saved);
+          } else {
+            // Houve edição durante o salvamento: mantém as edições locais e adota o que mudou
+            // no servidor (ex.: ajuste do mestre) nos campos que o dono não tocou.
+            const merged: Character = {
+              ...latest.current,
+              updated_at: saved.updated_at,
+              campaign_id:
+                latest.current.campaign_id === value.campaign_id
+                  ? saved.campaign_id
+                  : latest.current.campaign_id,
+              sheet: mergeOwnerSheet(
+                latest.current.sheet,
+                value.sheet.resources,
+                saved.sheet.resources,
+              ),
+            };
+            latest.current = merged;
+            setCh(merged);
+          }
         } else if (master) {
           const saved = await saveResources({
             data: { id: value.id, resources: value.sheet.resources },
@@ -314,8 +353,8 @@ function CharacterSheet({
     }
     setUsingItem(target.id);
     try {
+      if (JSON.stringify(latest.current) !== baseline.current) await persist(latest.current);
       const before = latest.current;
-      if (JSON.stringify(before) !== baseline.current) await persist(before);
       const saved = await useItem({ data: { character_id: ch.id, item_id: target.id } });
       baseline.current = JSON.stringify(saved);
       setCh((prev) => {
@@ -324,6 +363,7 @@ function CharacterSheet({
             ? saved
             : {
                 ...prev,
+                updated_at: saved.updated_at,
                 sheet: {
                   ...prev.sheet,
                   resources: saved.sheet.resources,
@@ -416,6 +456,30 @@ function CharacterSheet({
   const s = ch.sheet;
   const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
   const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
+  const effortLimit = effortLimitPerTurn(s);
+  const load = carriedLoad(s);
+  const capacity = carryCapacity(s);
+  const overloaded = load > capacity;
+  const customSkills = s.skills.filter((skill) => !isDefaultSkill(skill.name));
+  const trimmedSkillName = newSkillName.trim();
+  const skillNameTaken = s.skills.some(
+    (skill) => skill.name.toLowerCase() === trimmedSkillName.toLowerCase(),
+  );
+  function addSkill() {
+    if (!trimmedSkillName || skillNameTaken || s.skills.length >= 100) return;
+    patchSheet({
+      skills: [
+        ...s.skills,
+        {
+          name: trimmedSkillName.slice(0, 60),
+          attribute: newSkillAttribute,
+          training: 0,
+          bonus: 0,
+        },
+      ],
+    });
+    setNewSkillName("");
+  }
   const temporaryCount = attributes.filter((key) => s.temporaryAttributes[key] !== 0).length;
   const nexOptions = [...Array.from({ length: 19 }, (_, index) => (index + 1) * 5), 99];
   if (!nexOptions.includes(s.nex)) nexOptions.push(s.nex);
@@ -735,6 +799,10 @@ function CharacterSheet({
               </div>
             ))}
           </div>
+          <p className="effort-limit" title="Limite de PE que pode ser gasto em um único turno">
+            <Zap size={13} />
+            Limite de PE por turno: <strong>{effortLimit}</strong>
+          </p>
           <div className="sheet-campaign">
             <span className="field-caption">CAMPANHA</span>
             <Choice
@@ -806,23 +874,29 @@ function CharacterSheet({
                     <span>{skill.name}</span>
                   </Button>
                   <span className="skill-attribute">{skill.attribute}</span>
-                  <Input
+                  <select
+                    className="skill-training"
                     aria-label={`Treinamento ${skill.name}`}
-                    type="number"
-                    min={0}
-                    max={99}
+                    title={trainingLabel(skill.training)}
                     value={skill.training}
                     disabled={!editable}
                     onChange={(e) =>
                       patchSheet({
                         skills: s.skills.map((x) =>
-                          x.name === skill.name
-                            ? { ...x, training: Math.max(0, Math.min(99, Number(e.target.value))) }
-                            : x,
+                          x.name === skill.name ? { ...x, training: Number(e.target.value) } : x,
                         ),
                       })
                     }
-                  />
+                  >
+                    {trainingDegrees.map((degree) => (
+                      <option key={degree.value} value={degree.value}>
+                        {degree.value === 0 ? "—" : `+${degree.value}`}
+                      </option>
+                    ))}
+                    {!trainingDegrees.some((degree) => degree.value === skill.training) && (
+                      <option value={skill.training}>+{skill.training}</option>
+                    )}
+                  </select>
                   <Input
                     aria-label={`Bônus ${skill.name}`}
                     type="number"
@@ -843,6 +917,20 @@ function CharacterSheet({
                 </div>
               ))}
           </div>
+          <p className="skill-legend">
+            Treino: — destreinado · +5 treinado · +10 veterano · +15 expert
+          </p>
+          {editable && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="skill-manage"
+              onClick={() => setSkillsOpen(true)}
+            >
+              <Plus />
+              Perícias personalizadas
+            </Button>
+          )}
         </section>
         <section className="content-panel">
           <div className="sheet-tabs">
@@ -867,6 +955,16 @@ function CharacterSheet({
               </Button>
             )}
           </div>
+          {(tab === "combate" || tab === "inventario") && (
+            <p
+              className={`load-meter ${overloaded ? "overloaded" : ""}`}
+              title="Capacidade de carga: 5 espaços por ponto de Força (2 com Força 0)"
+            >
+              <Backpack size={13} />
+              Carga: <strong>{load}</strong> / {capacity} espaços
+              {overloaded && <span>Sobrecarregado</span>}
+            </p>
+          )}
           {tab === "descricao" ? (
             <Textarea
               aria-label="História e anotações"
@@ -911,6 +1009,11 @@ function CharacterSheet({
                           )}
                           {i.critical && <span>Crítico: {i.critical}</span>}
                           {isUsableItem(i) && <span>Custo: {formatCosts(itemCosts(i))}</span>}
+                          {isUsableItem(i) && i.cost > effortLimit && (
+                            <span className="text-destructive">
+                              Acima do limite de PE por turno
+                            </span>
+                          )}
                           {isEquipment(i) && i.defenseBonus !== 0 && (
                             <span>
                               Defesa: {i.defenseBonus > 0 ? "+" : ""}
@@ -919,7 +1022,12 @@ function CharacterSheet({
                           )}
                           {(tab === "inventario" || i.itemType === "consumable") && (
                             <span>
-                              {i.quantity} un. · {i.weight} espaços
+                              {i.quantity} un. · {i.weight} espaço{i.weight === 1 ? "" : "s"}/un.
+                            </span>
+                          )}
+                          {tab === "combate" && i.itemType !== "consumable" && (
+                            <span>
+                              {i.weight} espaço{i.weight === 1 ? "" : "s"}
                             </span>
                           )}
                         </p>
@@ -1218,6 +1326,69 @@ function CharacterSheet({
           )}
         </DialogContent>
       </Dialog>
+      <Dialog open={skillsOpen} onOpenChange={setSkillsOpen}>
+        <DialogContent className="editor-modal">
+          <DialogTitle>Perícias personalizadas</DialogTitle>
+          <DialogDescription>
+            Adicione perícias extras (por exemplo, uma Profissão específica) ou remova as que você
+            criou. As 28 perícias do livro continuam fixas.
+          </DialogDescription>
+          <div className="grid grid-cols-[1fr_140px] gap-3">
+            <Field label="Nome da perícia" value={newSkillName} onChange={setNewSkillName} />
+            <Choice
+              label="Atributo"
+              value={newSkillAttribute}
+              onChange={(value) => {
+                const attribute = attributes.find((key) => key === value);
+                if (attribute) setNewSkillAttribute(attribute);
+              }}
+              options={attributes.map((key) => ({ value: key, label: attributeNames[key] }))}
+            />
+          </div>
+          {skillNameTaken && trimmedSkillName && (
+            <p className="text-destructive text-xs">Já existe uma perícia com esse nome.</p>
+          )}
+          <Button
+            disabled={!editable || !trimmedSkillName || skillNameTaken || s.skills.length >= 100}
+            onClick={addSkill}
+          >
+            <Plus />
+            Adicionar perícia
+          </Button>
+          <div className="temporary-list">
+            {customSkills.length === 0 ? (
+              <p className="text-muted-foreground text-sm">Nenhuma perícia personalizada.</p>
+            ) : (
+              customSkills.map((skill) => (
+                <div className="temporary-row" key={skill.name}>
+                  <div>
+                    <strong>{skill.name}</strong>
+                    <span>
+                      {attributeNames[skill.attribute]} · {trainingLabel(skill.training)}
+                    </span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive"
+                    aria-label={`Remover ${skill.name}`}
+                    disabled={!editable}
+                    onClick={() =>
+                      patchSheet({ skills: s.skills.filter((x) => x.name !== skill.name) })
+                    }
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+          <Button variant="outline" onClick={() => setSkillsOpen(false)}>
+            <Check />
+            Concluir
+          </Button>
+        </DialogContent>
+      </Dialog>
       <Dialog open={temporaryOpen} onOpenChange={setTemporaryOpen}>
         <DialogContent className="editor-modal">
           <DialogTitle>Bônus temporários</DialogTitle>
@@ -1439,18 +1610,20 @@ function CharacterSheet({
                   </div>
                 </div>
               )}
-              {(item.kind === "inventario" || item.itemType === "consumable") && (
+              {(item.kind === "combate" || item.kind === "inventario") && (
                 <div className="grid grid-cols-2 gap-3">
+                  {(item.kind === "inventario" || item.itemType === "consumable") && (
+                    <Field
+                      label="Quantidade"
+                      type="number"
+                      value={item.quantity}
+                      onChange={(v) =>
+                        setItem({ ...item, quantity: Math.max(0, Math.min(999, Number(v))) })
+                      }
+                    />
+                  )}
                   <Field
-                    label="Quantidade"
-                    type="number"
-                    value={item.quantity}
-                    onChange={(v) =>
-                      setItem({ ...item, quantity: Math.max(0, Math.min(999, Number(v))) })
-                    }
-                  />
-                  <Field
-                    label="Espaços"
+                    label="Espaços por unidade"
                     type="number"
                     value={item.weight}
                     onChange={(v) =>

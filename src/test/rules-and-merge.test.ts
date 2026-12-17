@@ -1,0 +1,111 @@
+import { describe, it, expect } from "vitest";
+import {
+  newSheet,
+  mergeOwnerSheet,
+  applyAutomaticRules,
+  carryCapacity,
+  carriedLoad,
+  effortLimitPerTurn,
+  nexLevel,
+  trainingLabel,
+  isDefaultSkill,
+  type Sheet,
+} from "@/lib/game";
+function combatente(): Sheet {
+  return applyAutomaticRules({ ...newSheet(), className: "Combatente", autoResources: true });
+}
+describe("Salvamento sem apagar ajustes do mestre", () => {
+  it("mantém o PV ajustado pelo mestre quando o dono só editou outros campos", () => {
+    const base = combatente();
+    const stored = { ...base.resources, life: { ...base.resources.life, current: 5 } };
+    const incoming = { ...base, notes: "Anotação nova" };
+    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    expect(merged.resources.life.current).toBe(5);
+    expect(merged.notes).toBe("Anotação nova");
+  });
+  it("usa o valor do dono quando ele mesmo alterou aquele recurso", () => {
+    const base = combatente();
+    const stored = { ...base.resources, life: { ...base.resources.life, current: 5 } };
+    const incoming = {
+      ...base,
+      resources: { ...base.resources, effort: { ...base.resources.effort, current: 0 } },
+    };
+    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    expect(merged.resources.effort.current).toBe(0);
+    expect(merged.resources.life.current).toBe(5);
+  });
+  it("preserva o dano do mestre quando o dono sobe Vigor no modo automático", () => {
+    const base = combatente();
+    const max = base.resources.life.max;
+    const stored = { ...base.resources, life: { max, current: max - 10 } };
+    const incoming = applyAutomaticRules({
+      ...base,
+      attributes: { ...base.attributes, VIG: base.attributes.VIG + 1 },
+    });
+    const merged = mergeOwnerSheet(incoming, base.resources, stored);
+    expect(merged.resources.life.max).toBe(incoming.resources.life.max);
+    expect(merged.resources.life.current).toBe(incoming.resources.life.max - 10);
+  });
+  it("no modo manual, mantém o valor do banco quando o dono não mexeu", () => {
+    const base = { ...combatente(), autoResources: false };
+    const stored = { ...base.resources, sanity: { max: 30, current: 3 } };
+    const merged = mergeOwnerSheet({ ...base, track: "Aniquilador" }, base.resources, stored);
+    expect(merged.resources.sanity).toEqual({ max: 30, current: 3 });
+  });
+});
+describe("Regras do livro", () => {
+  it("limite de PE por turno acompanha o NEX", () => {
+    expect(effortLimitPerTurn({ nex: 5 })).toBe(1);
+    expect(effortLimitPerTurn({ nex: 35 })).toBe(7);
+    expect(effortLimitPerTurn({ nex: 99 })).toBe(20);
+    expect(nexLevel(0)).toBe(1);
+  });
+  it("capacidade de carga é 5 por Força, ou 2 com Força 0", () => {
+    const sheet = newSheet();
+    expect(carryCapacity({ ...sheet, attributes: { ...sheet.attributes, FOR: 3 } })).toBe(15);
+    expect(carryCapacity({ ...sheet, attributes: { ...sheet.attributes, FOR: 0 } })).toBe(2);
+    expect(
+      carryCapacity({
+        ...sheet,
+        attributes: { ...sheet.attributes, FOR: 1 },
+        temporaryAttributes: { ...sheet.temporaryAttributes, FOR: 1 },
+      }),
+    ).toBe(10);
+  });
+  it("soma espaços de armas e inventário, ignorando poderes e rituais", () => {
+    const sheet = newSheet();
+    const item = (kind: Sheet["items"][number]["kind"], weight: number, quantity: number) => ({
+      id: `${kind}-${weight}-${quantity}`,
+      name: kind,
+      kind,
+      itemType: "common" as const,
+      equipped: false,
+      expression: "",
+      description: "",
+      critical: "",
+      testAttribute: "AGI" as const,
+      testBonus: 0,
+      defenseBonus: 0,
+      cost: 0,
+      sanityCost: 0,
+      lifeCost: 0,
+      quantity,
+      weight,
+    });
+    expect(
+      carriedLoad({
+        items: [item("combate", 2, 1), item("inventario", 1, 3), item("rituais", 5, 1)],
+      }),
+    ).toBe(5);
+    expect(sheet.items).toEqual([]);
+  });
+  it("nomeia os graus de treinamento", () => {
+    expect(trainingLabel(0)).toBe("Destreinado");
+    expect(trainingLabel(5)).toBe("Treinado");
+    expect(trainingLabel(10)).toBe("Veterano");
+    expect(trainingLabel(15)).toBe("Expert");
+    expect(trainingLabel(3)).toContain("+3");
+    expect(isDefaultSkill("Ocultismo")).toBe(true);
+    expect(isDefaultSkill("Profissão (Advogado)")).toBe(false);
+  });
+});

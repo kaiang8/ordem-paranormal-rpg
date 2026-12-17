@@ -11,13 +11,27 @@ import {
   Shield,
   LoaderCircle,
   Fingerprint,
+  Pencil,
+  Trash2,
+  LogOut,
+  RefreshCw,
+  UserMinus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { campaignsQuery, campaignQuery, rollsQuery, itemUsesQuery } from "@/lib/game.queries";
-import { createCampaign, joinCampaign } from "@/lib/game.functions";
+import {
+  createCampaign,
+  joinCampaign,
+  updateCampaign,
+  deleteCampaign,
+  leaveCampaign,
+  removeCampaignPlayer,
+  regenerateCampaignInvite,
+} from "@/lib/game.functions";
+import type { Character } from "@/lib/game";
 import { Field } from "./fields";
 import { useSession } from "./session";
 import { useGameRealtime } from "./realtime";
@@ -139,6 +153,12 @@ export function CampaignsPage() {
     </main>
   );
 }
+type CampaignAction =
+  | { type: "edit" }
+  | { type: "delete" }
+  | { type: "leave" }
+  | { type: "invite" }
+  | { type: "remove"; character: Character };
 export function CampaignPage({ id }: { id: string }) {
   const { data } = useSuspenseQuery(campaignQuery(id));
   const { data: rolls } = useSuspenseQuery(rollsQuery({ campaign_id: id }));
@@ -146,6 +166,91 @@ export function CampaignPage({ id }: { id: string }) {
   const { user } = useSession();
   useGameRealtime(id, user?.id ?? null);
   const { campaign, characters, isMaster } = data;
+  const [action, setAction] = useState<CampaignAction | null>(null);
+  const [name, setName] = useState(campaign.name);
+  const [description, setDescription] = useState(campaign.description);
+  const [busy, setBusy] = useState(false);
+  const update = useServerFn(updateCampaign);
+  const destroy = useServerFn(deleteCampaign);
+  const leave = useServerFn(leaveCampaign);
+  const removePlayer = useServerFn(removeCampaignPlayer);
+  const regenerate = useServerFn(regenerateCampaignInvite);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  function openEdit() {
+    setName(campaign.name);
+    setDescription(campaign.description);
+    setAction({ type: "edit" });
+  }
+  async function confirm() {
+    if (!action) return;
+    setBusy(true);
+    try {
+      if (action.type === "edit") {
+        await update({ data: { id, name: name.trim(), description } });
+        toast.success("Campanha atualizada.");
+      } else if (action.type === "invite") {
+        await regenerate({ data: { id } });
+        toast.success("Novo convite gerado. O código antigo deixou de funcionar.");
+      } else if (action.type === "remove") {
+        await removePlayer({
+          data: { campaign_id: id, user_id: action.character.owner_id },
+        });
+        toast.success("Jogador removido. As fichas dele voltaram a ser independentes.");
+      } else {
+        if (action.type === "delete") await destroy({ data: { id } });
+        else await leave({ data: { id } });
+        toast.success(action.type === "delete" ? "Campanha excluída." : "Você saiu da campanha.");
+        setAction(null);
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["campaigns"] }),
+          qc.invalidateQueries({ queryKey: ["characters"] }),
+          qc.invalidateQueries({ queryKey: ["character"] }),
+        ]);
+        await navigate({ to: "/campanhas" });
+        return;
+      }
+      setAction(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["campaign", id] }),
+        qc.invalidateQueries({ queryKey: ["campaigns"] }),
+      ]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível concluir.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dialog =
+    action?.type === "delete"
+      ? {
+          title: `Excluir ${campaign.name}?`,
+          description:
+            "A campanha, o histórico de rolagens e os usos registrados nela serão apagados. As fichas dos jogadores continuam existindo, como agentes independentes.",
+          button: "Excluir campanha",
+        }
+      : action?.type === "leave"
+        ? {
+            title: `Sair de ${campaign.name}?`,
+            description:
+              "Suas fichas vinculadas voltam a ser independentes. Para voltar, você vai precisar de um novo convite do mestre.",
+            button: "Sair da campanha",
+          }
+        : action?.type === "invite"
+          ? {
+              title: "Gerar novo convite?",
+              description:
+                "O código atual deixa de funcionar. Quem já está na campanha continua nela.",
+              button: "Gerar novo convite",
+            }
+          : action?.type === "remove"
+            ? {
+                title: `Remover o jogador de ${action.character.name}?`,
+                description:
+                  "Todas as fichas desse jogador saem da campanha e voltam a ser independentes. Ele só volta com o código de convite; gere um novo se não quiser que ele retorne.",
+                button: "Remover jogador",
+              }
+            : null;
   return (
     <main className="page-wrap">
       <Link to="/campanhas" className="text-muted-foreground text-sm">
@@ -157,20 +262,55 @@ export function CampaignPage({ id }: { id: string }) {
           <h1>{campaign.name}</h1>
           <p>{campaign.description}</p>
         </div>
-        <Button
-          variant="outline"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(campaign.invite_code);
-              toast.success("Código de convite copiado.");
-            } catch {
-              toast.error("Não foi possível copiar.");
-            }
-          }}
-        >
-          <Copy />
-          Copiar convite
-        </Button>
+        <div className="campaign-actions">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(campaign.invite_code);
+                toast.success("Código de convite copiado.");
+              } catch {
+                toast.error("Não foi possível copiar.");
+              }
+            }}
+          >
+            <Copy />
+            Copiar convite
+          </Button>
+          {isMaster ? (
+            <>
+              <Button variant="outline" onClick={openEdit}>
+                <Pencil />
+                Editar
+              </Button>
+              <Button
+                variant="ghost"
+                title="Gerar novo código de convite"
+                onClick={() => setAction({ type: "invite" })}
+              >
+                <RefreshCw />
+                Novo convite
+              </Button>
+              <Button
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => setAction({ type: "delete" })}
+              >
+                <Trash2 />
+                Excluir
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              className="text-destructive"
+              onClick={() => setAction({ type: "leave" })}
+            >
+              <LogOut />
+              Sair da campanha
+            </Button>
+          )}
+        </div>
       </div>
       <div className="campaign-layout">
         <section>
@@ -188,31 +328,40 @@ export function CampaignPage({ id }: { id: string }) {
             </div>
           ) : (
             characters.map((c) => (
-              <Link
-                key={c.id}
-                to="/personagens/$id"
-                params={{ id: c.id }}
-                className="campaign-agent"
-              >
-                <div>
-                  <h3>{c.name}</h3>
-                  <span>
-                    {c.sheet.player || "Jogador"} · {c.sheet.className} · NEX {c.sheet.nex}%
-                  </span>
-                </div>
-                <div className="campaign-resources">
-                  <span className="text-life">
-                    PV {c.sheet.resources.life.current}/{c.sheet.resources.life.max}
-                  </span>
-                  <span className="text-sanity">
-                    SAN {c.sheet.resources.sanity.current}/{c.sheet.resources.sanity.max}
-                  </span>
-                  <span className="text-effort">
-                    PE {c.sheet.resources.effort.current}/{c.sheet.resources.effort.max}
-                  </span>
-                </div>
-                <ArrowUpRight size={17} />
-              </Link>
+              <div key={c.id} className="campaign-agent-row">
+                <Link to="/personagens/$id" params={{ id: c.id }} className="campaign-agent">
+                  <div>
+                    <h3>{c.name}</h3>
+                    <span>
+                      {c.sheet.player || "Jogador"} · {c.sheet.className} · NEX {c.sheet.nex}%
+                    </span>
+                  </div>
+                  <div className="campaign-resources">
+                    <span className="text-life">
+                      PV {c.sheet.resources.life.current}/{c.sheet.resources.life.max}
+                    </span>
+                    <span className="text-sanity">
+                      SAN {c.sheet.resources.sanity.current}/{c.sheet.resources.sanity.max}
+                    </span>
+                    <span className="text-effort">
+                      PE {c.sheet.resources.effort.current}/{c.sheet.resources.effort.max}
+                    </span>
+                  </div>
+                  <ArrowUpRight size={17} />
+                </Link>
+                {isMaster && c.owner_id !== user?.id && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive"
+                    title={`Remover jogador de ${c.name}`}
+                    aria-label={`Remover jogador de ${c.name}`}
+                    onClick={() => setAction({ type: "remove", character: c })}
+                  >
+                    <UserMinus />
+                  </Button>
+                )}
+              </div>
             ))
           )}
           <div className="archive-note">
@@ -232,6 +381,49 @@ export function CampaignPage({ id }: { id: string }) {
           <RollHistory rolls={rolls} uses={uses} />
         </section>
       </div>
+      <Dialog
+        open={action?.type === "edit"}
+        onOpenChange={(open) => {
+          if (!open) setAction(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Editar campanha</DialogTitle>
+          <DialogDescription>Nome e descrição aparecem para todos os jogadores.</DialogDescription>
+          <Field label="Nome da campanha" value={name} onChange={setName} />
+          <label className="field-label">
+            Descrição
+            <Textarea
+              aria-label="Descrição da campanha"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <Button disabled={busy || !name.trim()} onClick={() => void confirm()}>
+            {busy ? <LoaderCircle className="animate-spin" /> : <Pencil />}
+            Salvar campanha
+          </Button>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={dialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setAction(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>{dialog?.title}</DialogTitle>
+          <DialogDescription>{dialog?.description}</DialogDescription>
+          <Button
+            variant={action?.type === "invite" ? "default" : "destructive"}
+            disabled={busy}
+            onClick={() => void confirm()}
+          >
+            {busy && <LoaderCircle className="animate-spin" />}
+            {dialog?.button}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

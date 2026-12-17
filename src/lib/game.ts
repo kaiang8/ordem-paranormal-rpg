@@ -163,12 +163,50 @@ const classProgression = {
   Ocultista: { life: [12, 2], effort: [4, 4], sanity: [20, 5] },
 } as const;
 export const resourceKeys = ["life", "sanity", "effort"] as const;
+export const trainingDegrees = [
+  { value: 0, label: "Destreinado" },
+  { value: 5, label: "Treinado" },
+  { value: 10, label: "Veterano" },
+  { value: 15, label: "Expert" },
+] as const;
+export function trainingLabel(value: number) {
+  return (
+    trainingDegrees.find((degree) => degree.value === value)?.label ?? `Personalizado (+${value})`
+  );
+}
+export function isDefaultSkill(name: string) {
+  return skillDefaults.some(([skill]) => skill === name);
+}
+/** Nível de exposição: NEX 5% = 1 … NEX 99% = 20. */
+export function nexLevel(nex: number) {
+  return Math.max(1, Math.min(20, Math.ceil(nex / 5)));
+}
+/** Limite de PE que pode ser gasto por turno (igual ao nível de NEX). */
+export function effortLimitPerTurn(sheet: Pick<Sheet, "nex">) {
+  return nexLevel(sheet.nex);
+}
+/** Capacidade de carga: 5 espaços por ponto de Força; com Força 0, 2 espaços. */
+export function carryCapacity(sheet: Sheet) {
+  const strength = effectiveAttribute(sheet, "FOR");
+  return strength === 0 ? 2 : strength * 5;
+}
+/** Espaços ocupados por armas e itens do inventário (espaços por unidade × quantidade). */
+export function carriedLoad(sheet: Pick<Sheet, "items">) {
+  const total = sheet.items.reduce(
+    (sum, item) =>
+      item.kind === "combate" || item.kind === "inventario"
+        ? sum + item.weight * item.quantity
+        : sum,
+    0,
+  );
+  return Math.round(total * 10) / 10;
+}
 export function automaticMaximums(
   sheet: Pick<Sheet, "className" | "nex" | "attributes">,
 ): Record<(typeof resourceKeys)[number], number> | null {
   const rule = classProgression[sheet.className as keyof typeof classProgression];
   if (!rule) return null;
-  const level = Math.max(1, Math.ceil(sheet.nex / 5));
+  const level = nexLevel(sheet.nex);
   const vig = sheet.attributes.VIG;
   const pre = sheet.attributes.PRE;
   return {
@@ -206,6 +244,33 @@ export function recalculateResources(sheet: Sheet): Sheet["resources"] {
 }
 export function applyAutomaticResources(sheet: Sheet): Sheet {
   return sheet.autoResources ? { ...sheet, resources: recalculateResources(sheet) } : sheet;
+}
+type Resources = Sheet["resources"];
+/**
+ * Junta a ficha enviada pelo dono com a versão atual do banco sem apagar ajustes feitos
+ * em paralelo (por exemplo, o mestre alterando PV/SAN/PE). Para cada recurso, o valor do
+ * dono só prevalece se ele realmente mudou em relação à última versão que ele conhecia.
+ */
+export function mergeOwnerSheet(incoming: Sheet, base: Resources, stored: Resources): Sheet {
+  const pick = (key: (typeof resourceKeys)[number]) => {
+    const next = incoming.resources[key];
+    // No modo automático, mudar atributo/NEX altera o máximo e o atual juntos (a diferença
+    // se mantém); só conta como alteração do dono quando essa diferença muda.
+    const changed = incoming.autoResources
+      ? next.current - next.max !== base[key].current - base[key].max
+      : next.current !== base[key].current || next.max !== base[key].max;
+    if (changed) return next;
+    if (!incoming.autoResources) return stored[key];
+    const max = next.max;
+    return {
+      max,
+      current: clampResource(stored[key].current + max - stored[key].max, max),
+    };
+  };
+  return {
+    ...incoming,
+    resources: { life: pick("life"), sanity: pick("sanity"), effort: pick("effort") },
+  };
 }
 export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {
   return Math.max(0, sheet.attributes[attribute] + sheet.temporaryAttributes[attribute]);
