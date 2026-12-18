@@ -65,7 +65,9 @@ import {
   campaignQuery,
   rollsQuery,
   itemUsesQuery,
+  appliedConditionsQuery,
 } from "@/lib/game.queries";
+import { ConditionChips, useRemoveCondition } from "./conditions";
 import {
   saveCharacter,
   saveCharacterResources,
@@ -135,6 +137,9 @@ import {
   damageTypes,
   ritualElements,
   rangeOptions,
+  conditionModifiers,
+  conditionDice,
+  conditionTestBonus,
   type RitualVersion,
   type RollResult,
 } from "@/lib/game";
@@ -432,11 +437,14 @@ function CharacterSheet({
     return kept.length ? Math.max(...kept) : null;
   }
   async function attack(weapon: Item) {
-    const bonuses = attackBonuses(s, weapon);
+    const bonuses = [
+      ...attackBonuses(s, weapon),
+      ...conditionBonus(attackSkillName(weapon) ?? undefined),
+    ];
     const total = bonuses.reduce((sum, bonus) => sum + bonus.value, 0);
     const result = await doRoll(
       `Ataque: ${weapon.name}`,
-      attributeExpression(effectiveAttribute(s, weapon.testAttribute), total),
+      attributeExpression(diceOf(weapon.testAttribute), total),
       bonuses,
       weapon.threat,
     );
@@ -626,6 +634,21 @@ function CharacterSheet({
   // Fotos e anexos salvos vêm assinados pelo servidor (dono, mestre ou colega, conforme o acesso);
   // os recém-enviados no editor ainda estão só na pasta do dono e são assinados por ele.
   const savedFiles = useItemFiles(ch.id, s.items, !example);
+  const { data: campaignApplied = [] } = useQuery({
+    ...appliedConditionsQuery(ch.campaign_id ?? "none"),
+    enabled: !example && !!ch.campaign_id,
+    refetchInterval: 15000,
+  });
+  const applied = campaignApplied.filter((entry) => entry.character_id === ch.id);
+  const mods = conditionModifiers(applied);
+  const removeApplied = useRemoveCondition(ch.campaign_id ?? "none");
+  /** Dados de d20 do atributo já com as condições. */
+  const diceOf = (attribute: Attribute) =>
+    effectiveAttribute(s, attribute) + conditionDice(mods, attribute);
+  const conditionBonus = (skill?: string): RollBonus[] => {
+    const value = conditionTestBonus(mods, skill);
+    return value ? [{ label: "Condições", value }] : [];
+  };
   const editorFiles = useSignedUrls(
     editable && item ? [item.image, ...item.attachments.map((file) => file.path)] : [],
   );
@@ -898,6 +921,15 @@ function CharacterSheet({
             <span>{s.track || "Sem trilha"}</span>
             <span title={`Prestígio ${s.prestige}`}>{rank.name}</span>
           </div>
+          {applied.length > 0 && (
+            <div className="sheet-conditions">
+              <span className="field-caption">CONDIÇÕES</span>
+              <ConditionChips
+                applied={applied}
+                {...(master ? { onRemove: (entry) => void removeApplied(entry) } : {})}
+              />
+            </div>
+          )}
         </div>
         <div className="identity-extra">
           <span className="field-caption">JOGADOR</span>
@@ -1009,13 +1041,18 @@ function CharacterSheet({
                 className={`attribute-seal-slot attr-${key}`}
                 style={{ left: `${left}%`, top: `${top}%` }}
                 title={`Rolar ${attributeNames[key]}`}
-                aria-label={`Rolar ${attributeNames[key]}: ${effectiveAttribute(s, key)}`}
+                aria-label={`Rolar ${attributeNames[key]}: ${diceOf(key)}`}
                 disabled={rolling}
-                onClick={() =>
-                  void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
-                }
+                onClick={() => {
+                  const extra = conditionBonus();
+                  void doRoll(
+                    attributeNames[key],
+                    attributeExpression(diceOf(key), extra[0]?.value ?? 0),
+                    extra,
+                  );
+                }}
               >
-                <strong>{effectiveAttribute(s, key)}</strong>
+                <strong>{diceOf(key)}</strong>
                 <span>{key}</span>
                 {s.temporaryAttributes[key] !== 0 && (
                   <small className="attribute-temporary">
@@ -1055,13 +1092,13 @@ function CharacterSheet({
             <div title={s.autoDefense ? "10 + Agilidade + equipamentos + bônus" : "Defesa manual"}>
               <Shield size={17} />
               <span>Defesa{s.autoDefense ? " · auto" : ""}</span>
-              <strong>{s.defense}</strong>
+              <strong>{s.defense + mods.defense}</strong>
             </div>
             <div>
               <Footprints size={17} />
               <span>Deslocamento</span>
               <strong>
-                {s.movement}
+                {Math.max(0, s.movement + mods.movement)}
                 <small> m</small>
               </strong>
             </div>
@@ -1071,7 +1108,7 @@ function CharacterSheet({
               className={reactions.dodgeTrained ? "" : "untrained"}
               title="Reação Esquiva: soma Reflexos na Defesa contra um ataque"
             >
-              Esquiva <strong>{reactions.dodge}</strong>
+              Esquiva <strong>{reactions.dodge + mods.defense}</strong>
             </span>
             <span
               className={reactions.blockTrained ? "" : "untrained"}
@@ -1259,10 +1296,10 @@ function CharacterSheet({
                       void doRoll(
                         `${skill.name} (${skill.attribute})`,
                         attributeExpression(
-                          effectiveAttribute(s, skill.attribute),
-                          skill.training + skill.bonus,
+                          diceOf(skill.attribute),
+                          skill.training + skill.bonus + conditionTestBonus(mods, skill.name),
                         ),
-                        skillRollBonuses(skill),
+                        [...skillRollBonuses(skill), ...conditionBonus(skill.name)],
                       )
                     }
                   >

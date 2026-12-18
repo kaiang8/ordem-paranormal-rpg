@@ -12,6 +12,14 @@ import {
   itemSchema,
   versionCosts,
   canPay,
+  creatureDataSchema,
+  conditionInputSchema,
+  conditionEffectsSchema,
+  type AppliedCondition,
+  type Combat,
+  type Combatant,
+  type Condition,
+  type Creature,
   type Item,
   type Sheet,
   type Character,
@@ -988,4 +996,554 @@ export const respondOffer = createServerFn({ method: "POST" })
     if (state.fullyMoved)
       await removeFiles([received.image, ...received.attachments.map((file) => file.path)]);
     return { accepted: true };
+  });
+
+// ======================= Criaturas, condições e combate =======================
+type Db = SupabaseClient<Database>;
+/** A campanha, se quem pede é mestre ou jogador dela (a leitura passa pela RLS). */
+async function campaignFor(supabase: Db, userId: string, campaignId: string) {
+  const { data, error } = await supabase
+    .from("campaigns")
+    .select("id,owner_id")
+    .eq("id", campaignId)
+    .maybeSingle();
+  check(error);
+  if (!data) throw new Error("Campanha não encontrada.");
+  return { ...data, isMaster: data.owner_id === userId };
+}
+async function requireMaster(supabase: Db, userId: string, campaignId: string) {
+  const campaign = await campaignFor(supabase, userId, campaignId);
+  if (!campaign.isMaster) throw new Error("Só o mestre da campanha pode fazer isso.");
+  return campaign;
+}
+function creatureRow(row: {
+  id: string;
+  owner_id: string;
+  name: string;
+  image: string;
+  data: unknown;
+  updated_at: string;
+}): Creature {
+  return { ...row, data: creatureDataSchema.parse(row.data ?? {}) };
+}
+function conditionRow(row: {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string;
+  effects: unknown;
+  source_id: string | null;
+  updated_at: string;
+}): Condition {
+  return { ...row, effects: conditionEffectsSchema.parse(row.effects ?? []) };
+}
+export const listCreatures = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("creatures")
+      .select("*")
+      .eq("owner_id", context.userId)
+      .order("name")
+      .limit(500);
+    check(error);
+    return (data ?? []).map(creatureRow);
+  });
+export const saveCreature = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        id: z.uuid().optional(),
+        name: z.string().trim().min(1).max(120),
+        data: creatureDataSchema,
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const body = { name: data.name, data: JSON.parse(JSON.stringify(data.data)) };
+    const query = data.id
+      ? context.supabase
+          .from("creatures")
+          .update({ ...body, updated_at: new Date().toISOString() })
+          .eq("id", data.id)
+          .eq("owner_id", context.userId)
+      : context.supabase.from("creatures").insert({ ...body, owner_id: context.userId });
+    const { data: row, error } = await query.select("*").maybeSingle();
+    check(error);
+    if (!row) throw new Error("Criatura não encontrada.");
+    return creatureRow(row);
+  });
+export const deleteCreature = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase
+      .from("creatures")
+      .delete()
+      .eq("id", data.id)
+      .eq("owner_id", context.userId);
+    check(error);
+    return { ok: true };
+  });
+export const listConditions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("conditions")
+      .select("*")
+      .order("name")
+      .limit(1000);
+    check(error);
+    return (data ?? []).map(conditionRow);
+  });
+/** Salva a condição; editar a de outra pessoa cria uma cópia sua, sem mexer na original. */
+export const saveCondition = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => conditionInputSchema.extend({ id: z.uuid().optional() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const body = {
+      name: data.name,
+      description: data.description,
+      effects: JSON.parse(JSON.stringify(data.effects)),
+    };
+    let original: { owner_id: string; id: string } | null = null;
+    if (data.id) {
+      const { data: found, error } = await context.supabase
+        .from("conditions")
+        .select("id,owner_id")
+        .eq("id", data.id)
+        .maybeSingle();
+      check(error);
+      original = found;
+    }
+    const query =
+      original && original.owner_id === context.userId
+        ? context.supabase
+            .from("conditions")
+            .update({ ...body, updated_at: new Date().toISOString() })
+            .eq("id", original.id)
+        : context.supabase.from("conditions").insert({
+            ...body,
+            owner_id: context.userId,
+            source_id: original?.id ?? null,
+          });
+    const { data: row, error } = await query.select("*").maybeSingle();
+    check(error);
+    if (!row) throw new Error("Não foi possível salvar a condição.");
+    return conditionRow(row);
+  });
+export const deleteCondition = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase
+      .from("conditions")
+      .delete()
+      .eq("id", data.id)
+      .eq("owner_id", context.userId);
+    check(error);
+    return { ok: true };
+  });
+/** Condições aplicadas na campanha (mestre) ou nos agentes dela (jogadores). */
+export const campaignConditions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ campaign_id: z.uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    await campaignFor(context.supabase, context.userId, data.campaign_id);
+    const { data: rows, error } = await (
+      await admin()
+    )
+      .from("applied_conditions")
+      .select("*")
+      .eq("campaign_id", data.campaign_id)
+      .order("created_at")
+      .limit(500);
+    check(error);
+    return (rows ?? []) as unknown as AppliedCondition[];
+  });
+export const applyCondition = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        campaign_id: z.uuid(),
+        character_id: z.uuid().optional(),
+        combatant_id: z.uuid().optional(),
+        condition_id: z.uuid(),
+        duration_rounds: z.number().int().min(1).max(999).nullable(),
+        note: z.string().max(300).default(""),
+      })
+      .refine((x) => x.character_id || x.combatant_id)
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    await requireMaster(context.supabase, context.userId, data.campaign_id);
+    const { data: condition, error } = await context.supabase
+      .from("conditions")
+      .select("*")
+      .eq("id", data.condition_id)
+      .maybeSingle();
+    check(error);
+    if (!condition) throw new Error("Condição não encontrada.");
+    const parsed = conditionRow(condition);
+    if (data.character_id) {
+      const { data: ch } = await context.supabase
+        .from("characters")
+        .select("id")
+        .eq("id", data.character_id)
+        .eq("campaign_id", data.campaign_id)
+        .maybeSingle();
+      if (!ch) throw new Error("Este agente não está na campanha.");
+    }
+    const { data: combat } = await context.supabase
+      .from("combats")
+      .select("round")
+      .eq("campaign_id", data.campaign_id)
+      .eq("active", true)
+      .maybeSingle();
+    const { data: row, error: insertError } = await context.supabase
+      .from("applied_conditions")
+      .insert({
+        campaign_id: data.campaign_id,
+        character_id: data.character_id ?? null,
+        combatant_id: data.combatant_id ?? null,
+        condition_key: parsed.id,
+        snapshot: JSON.parse(
+          JSON.stringify({
+            name: parsed.name,
+            description: parsed.description,
+            effects: parsed.effects,
+          }),
+        ),
+        duration_rounds: data.duration_rounds,
+        applied_round: combat?.round ?? null,
+        note: data.note,
+        applied_by: context.userId,
+      })
+      .select("*")
+      .single();
+    check(insertError);
+    return row as unknown as AppliedCondition;
+  });
+export const removeCondition = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => id.parse(input))
+  .handler(async ({ context, data }) => {
+    // A RLS só deixa o mestre da campanha apagar.
+    const { data: rows, error } = await context.supabase
+      .from("applied_conditions")
+      .delete()
+      .eq("id", data.id)
+      .select("id");
+    check(error);
+    if (!rows?.length) throw new Error("Só o mestre pode remover condições.");
+    return { ok: true };
+  });
+/** Combate ativo da campanha. Os jogadores recebem só nomes e ordem: sem PV nem ficha das criaturas. */
+export const getCombat = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ campaign_id: z.uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const campaign = await campaignFor(context.supabase, context.userId, data.campaign_id);
+    const db = await admin();
+    const { data: combat, error } = await db
+      .from("combats")
+      .select("id,campaign_id,round,turn_index,active")
+      .eq("campaign_id", data.campaign_id)
+      .eq("active", true)
+      .maybeSingle();
+    check(error);
+    if (!combat) return { combat: null, combatants: [] as Combatant[] };
+    const { data: rows, error: rowsError } = await db
+      .from("combatants")
+      .select("*")
+      .eq("combat_id", combat.id)
+      .order("position")
+      .limit(200);
+    check(rowsError);
+    const combatants: Combatant[] = (rows ?? []).map((row) => {
+      const hidden = !campaign.isMaster && row.kind === "creature";
+      return {
+        id: row.id,
+        combat_id: row.combat_id,
+        kind: row.kind === "creature" ? "creature" : "character",
+        character_id: row.character_id,
+        creature_id: campaign.isMaster ? row.creature_id : null,
+        name: row.name,
+        initiative: row.initiative,
+        position: row.position,
+        life_current: hidden ? null : row.life_current,
+        life_max: hidden ? null : row.life_max,
+        data:
+          campaign.isMaster && row.kind === "creature"
+            ? creatureDataSchema.parse(row.data ?? {})
+            : null,
+      };
+    });
+    return { combat: combat as Combat, combatants };
+  });
+/** Reordena pela iniciativa, mantendo o turno de quem estava agindo. */
+async function reorder(supabase: Db, combat: { id: string; turn_index: number }) {
+  const { data: rows, error } = await supabase
+    .from("combatants")
+    .select("id,initiative,position")
+    .eq("combat_id", combat.id)
+    .order("position");
+  check(error);
+  const list = rows ?? [];
+  const current = list[combat.turn_index]?.id;
+  const sorted = [...list].sort((a, b) => b.initiative - a.initiative || a.position - b.position);
+  await Promise.all(
+    sorted.map((row, index) =>
+      row.position === index
+        ? null
+        : supabase.from("combatants").update({ position: index }).eq("id", row.id),
+    ),
+  );
+  const turn = Math.max(
+    0,
+    sorted.findIndex((row) => row.id === current),
+  );
+  await supabase
+    .from("combats")
+    .update({ turn_index: turn, updated_at: new Date().toISOString() })
+    .eq("id", combat.id);
+}
+const combatAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("end") }),
+  z.object({ type: z.literal("addAgents"), character_ids: z.array(z.uuid()).max(50) }),
+  z.object({
+    type: z.literal("addCreature"),
+    creature_id: z.uuid(),
+    count: z.number().int().min(1).max(20),
+  }),
+  z.object({
+    type: z.literal("initiative"),
+    values: z
+      .array(z.object({ id: z.uuid(), initiative: z.number().int().min(-99).max(999) }))
+      .max(200),
+  }),
+  z.object({ type: z.literal("next") }),
+  z.object({ type: z.literal("previous") }),
+  z.object({
+    type: z.literal("life"),
+    combatant_id: z.uuid(),
+    delta: z.number().int().min(-99999).max(99999),
+  }),
+  z.object({ type: z.literal("remove"), combatant_id: z.uuid() }),
+]);
+export type CombatAction = z.infer<typeof combatAction>;
+export const updateCombat = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({ campaign_id: z.uuid(), action: combatAction }).parse(input))
+  .handler(async ({ context, data }) => {
+    await requireMaster(context.supabase, context.userId, data.campaign_id);
+    const supabase = context.supabase;
+    const action = data.action;
+    const { data: combat, error } = await supabase
+      .from("combats")
+      .select("*")
+      .eq("campaign_id", data.campaign_id)
+      .eq("active", true)
+      .maybeSingle();
+    check(error);
+    if (action.type === "start") {
+      if (combat) return { ok: true };
+      const { error: startError } = await supabase
+        .from("combats")
+        .insert({ campaign_id: data.campaign_id });
+      check(startError);
+      return { ok: true };
+    }
+    if (!combat) throw new Error("Nenhum combate em andamento.");
+    const now = new Date().toISOString();
+    const { count } = await supabase
+      .from("combatants")
+      .select("id", { count: "exact", head: true })
+      .eq("combat_id", combat.id);
+    const total = count ?? 0;
+    switch (action.type) {
+      case "end": {
+        // Condições das criaturas e as com duração em rodadas acabam junto com o combate.
+        const { data: members } = await supabase
+          .from("combatants")
+          .select("id")
+          .eq("combat_id", combat.id);
+        const memberIds = (members ?? []).map((row) => row.id);
+        if (memberIds.length)
+          await supabase.from("applied_conditions").delete().in("combatant_id", memberIds);
+        await supabase
+          .from("applied_conditions")
+          .delete()
+          .eq("campaign_id", data.campaign_id)
+          .not("duration_rounds", "is", null);
+        const { error: endError } = await supabase
+          .from("combats")
+          .update({ active: false, updated_at: now })
+          .eq("id", combat.id);
+        check(endError);
+        break;
+      }
+      case "addAgents": {
+        const { data: existing } = await supabase
+          .from("combatants")
+          .select("character_id")
+          .eq("combat_id", combat.id)
+          .eq("kind", "character");
+        const present = new Set((existing ?? []).map((row) => row.character_id));
+        const { data: chars, error: charsError } = await supabase
+          .from("characters")
+          .select("id,name")
+          .eq("campaign_id", data.campaign_id)
+          .in("id", action.character_ids);
+        check(charsError);
+        const rows = (chars ?? [])
+          .filter((ch) => !present.has(ch.id))
+          .map((ch, index) => ({
+            combat_id: combat.id,
+            kind: "character",
+            character_id: ch.id,
+            name: ch.name,
+            position: total + index,
+          }));
+        if (rows.length) check((await supabase.from("combatants").insert(rows)).error);
+        break;
+      }
+      case "addCreature": {
+        const { data: creature, error: creatureError } = await supabase
+          .from("creatures")
+          .select("*")
+          .eq("id", action.creature_id)
+          .eq("owner_id", context.userId)
+          .maybeSingle();
+        check(creatureError);
+        if (!creature) throw new Error("Criatura não encontrada.");
+        const parsed = creatureRow(creature);
+        const { data: same } = await supabase
+          .from("combatants")
+          .select("id")
+          .eq("combat_id", combat.id)
+          .eq("creature_id", creature.id);
+        const already = same?.length ?? 0;
+        const numbered = already + action.count > 1;
+        const rows = Array.from({ length: action.count }, (_, index) => ({
+          combat_id: combat.id,
+          kind: "creature",
+          creature_id: creature.id,
+          name: numbered ? `${parsed.name} ${already + index + 1}` : parsed.name,
+          position: total + index,
+          life_current: parsed.data.life,
+          life_max: parsed.data.life,
+          data: JSON.parse(JSON.stringify(parsed.data)),
+        }));
+        check((await supabase.from("combatants").insert(rows)).error);
+        break;
+      }
+      case "initiative": {
+        await Promise.all(
+          action.values.map((entry) =>
+            supabase
+              .from("combatants")
+              .update({ initiative: entry.initiative })
+              .eq("id", entry.id)
+              .eq("combat_id", combat.id),
+          ),
+        );
+        await reorder(supabase, combat);
+        break;
+      }
+      case "next":
+      case "previous": {
+        if (total === 0) break;
+        let turn = combat.turn_index + (action.type === "next" ? 1 : -1);
+        let round = combat.round;
+        if (turn >= total) {
+          turn = 0;
+          round += 1;
+        } else if (turn < 0) {
+          turn = round > 1 ? total - 1 : 0;
+          round = Math.max(1, round - 1);
+        }
+        check(
+          (
+            await supabase
+              .from("combats")
+              .update({ turn_index: turn, round, updated_at: now })
+              .eq("id", combat.id)
+          ).error,
+        );
+        if (round > combat.round) {
+          // Condições com duração vencida saem sozinhas na virada da rodada.
+          const { data: timed } = await supabase
+            .from("applied_conditions")
+            .select("id,duration_rounds,applied_round")
+            .eq("campaign_id", data.campaign_id)
+            .not("duration_rounds", "is", null);
+          const expired = (timed ?? [])
+            .filter(
+              (row) =>
+                row.duration_rounds !== null &&
+                round - (row.applied_round ?? combat.round) >= row.duration_rounds,
+            )
+            .map((row) => row.id);
+          if (expired.length) await supabase.from("applied_conditions").delete().in("id", expired);
+        }
+        break;
+      }
+      case "life": {
+        const { data: row } = await supabase
+          .from("combatants")
+          .select("life_current,life_max")
+          .eq("id", action.combatant_id)
+          .eq("combat_id", combat.id)
+          .maybeSingle();
+        if (!row) throw new Error("Participante não encontrado.");
+        const life = Math.max(0, Math.min(row.life_max, row.life_current + action.delta));
+        check(
+          (
+            await supabase
+              .from("combatants")
+              .update({ life_current: life })
+              .eq("id", action.combatant_id)
+          ).error,
+        );
+        break;
+      }
+      case "remove": {
+        const { data: rows } = await supabase
+          .from("combatants")
+          .select("id")
+          .eq("combat_id", combat.id)
+          .order("position");
+        const index = (rows ?? []).findIndex((row) => row.id === action.combatant_id);
+        check(
+          (
+            await supabase
+              .from("combatants")
+              .delete()
+              .eq("id", action.combatant_id)
+              .eq("combat_id", combat.id)
+          ).error,
+        );
+        const remaining = (rows ?? []).filter((row) => row.id !== action.combatant_id);
+        await Promise.all(
+          remaining.map((row, position) =>
+            supabase.from("combatants").update({ position }).eq("id", row.id),
+          ),
+        );
+        const turn =
+          index >= 0 && index < combat.turn_index ? combat.turn_index - 1 : combat.turn_index;
+        await supabase
+          .from("combats")
+          .update({
+            turn_index: Math.max(0, Math.min(turn, remaining.length - 1)),
+            updated_at: now,
+          })
+          .eq("id", combat.id);
+        break;
+      }
+    }
+    return { ok: true };
   });

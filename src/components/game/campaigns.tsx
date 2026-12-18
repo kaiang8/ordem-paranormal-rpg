@@ -38,6 +38,7 @@ import { Field } from "./fields";
 import { useSession } from "./session";
 import { useGameRealtime } from "./realtime";
 import { RollHistory } from "./sheet";
+import { CombatOrder } from "./combat";
 export function CampaignsPage() {
   const { data } = useSuspenseQuery(campaignsQuery());
   const { user } = useSession();
@@ -320,6 +321,7 @@ export function CampaignPage({ id }: { id: string }) {
           )}
         </div>
       </div>
+      {!isMaster && <CombatOrder campaignId={id} characters={[...characters, ...teammates]} />}
       <div className="campaign-layout">
         <section>
           <div className="section-label">

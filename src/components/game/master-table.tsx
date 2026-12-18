@@ -1,12 +1,25 @@
 import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowUpRight, Dices, Footprints, Gift, Shield } from "lucide-react";
+import { ArrowUpRight, Dices, Footprints, Gift, Plus, Shield, Sparkles } from "lucide-react";
+import { CombatPanel } from "./combat";
+import {
+  ApplyConditionDialog,
+  ConditionChips,
+  ConditionLibraryDialog,
+  useRemoveCondition,
+  type ConditionTarget,
+} from "./conditions";
 import { GiveItemDialog } from "./give-item";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { campaignQuery, itemUsesQuery, rollsQuery } from "@/lib/game.queries";
+import {
+  appliedConditionsQuery,
+  campaignQuery,
+  itemUsesQuery,
+  rollsQuery,
+} from "@/lib/game.queries";
 import { adjustCharacterResource, createMasterRoll } from "@/lib/game.functions";
 import {
   attributeExpression,
@@ -19,6 +32,10 @@ import {
   lifeState,
   sanityState,
   criticalTurns,
+  conditionModifiers,
+  conditionDice,
+  conditionTestBonus,
+  type AppliedCondition,
   type RollBonus,
   type Character,
   type Sheet,
@@ -46,6 +63,13 @@ export function MasterTablePage({ id }: { id: string }) {
   const { campaign, characters, isMaster } = data;
   const portraits = useSignedUrls(characters.map((c) => c.sheet.portrait));
   const [giving, setGiving] = useState(false);
+  const [conditionsOpen, setConditionsOpen] = useState(false);
+  const [target, setTarget] = useState<ConditionTarget | null>(null);
+  const { data: applied = [] } = useQuery({
+    ...appliedConditionsQuery(id),
+    enabled: isMaster,
+  });
+  const removeCondition = useRemoveCondition(id);
   if (!isMaster)
     return (
       <main className="page-wrap">
@@ -67,9 +91,14 @@ export function MasterTablePage({ id }: { id: string }) {
           <p>Ajuste recursos e role testes pelos agentes sem abrir cada ficha.</p>
         </div>
         <div className="master-header-actions">
-          <Button onClick={() => setGiving(true)} disabled={characters.length === 0}>
-            <Gift /> Dar item
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setGiving(true)} disabled={characters.length === 0}>
+              <Gift /> Dar item
+            </Button>
+            <Button variant="outline" onClick={() => setConditionsOpen(true)}>
+              <Sparkles /> Condições
+            </Button>
+          </div>
           <p className="master-audience">
             Rolagens nas fichas dos jogadores aparecem para todos, marcadas como do mestre. Nas suas
             próprias fichas elas ficam em segredo.
@@ -82,6 +111,14 @@ export function MasterTablePage({ id }: { id: string }) {
         open={giving}
         onOpenChange={setGiving}
       />
+      <ConditionLibraryDialog open={conditionsOpen} onOpenChange={setConditionsOpen} />
+      <ApplyConditionDialog
+        campaignId={id}
+        target={target}
+        inCombat={false}
+        onClose={() => setTarget(null)}
+      />
+      <CombatPanel campaignId={id} characters={characters} applied={applied} />
       <div className="master-layout">
         <section className="master-agents" aria-label="Agentes da campanha">
           {characters.length === 0 ? (
@@ -96,6 +133,9 @@ export function MasterTablePage({ id }: { id: string }) {
                 campaignId={id}
                 character={c}
                 portrait={portraits[c.sheet.portrait] ?? ""}
+                applied={applied.filter((a) => a.character_id === c.id)}
+                onApply={() => setTarget({ name: c.name, character_id: c.id })}
+                onRemove={(a) => void removeCondition(a)}
               />
             ))
           )}
@@ -115,12 +155,23 @@ export function AgentControl({
   campaignId,
   character,
   portrait,
+  applied = [],
+  onApply,
+  onRemove,
 }: {
   campaignId: string;
   character: Character;
   portrait: string;
+  applied?: AppliedCondition[];
+  onApply?: () => void;
+  onRemove?: (entry: AppliedCondition) => void;
 }) {
   const s = character.sheet;
+  const mods = conditionModifiers(applied);
+  const conditionBonus = (skillName?: string): RollBonus[] => {
+    const value = conditionTestBonus(mods, skillName);
+    return value ? [{ label: "Condições", value }] : [];
+  };
   const qc = useQueryClient();
   const adjust = useServerFn(adjustCharacterResource);
   const roll = useServerFn(createMasterRoll);
@@ -184,13 +235,21 @@ export function AgentControl({
         </div>
         <div className="master-stats">
           <span title="Defesa">
-            <Shield size={13} /> {s.defense}
+            <Shield size={13} /> {s.defense + mods.defense}
           </span>
           <span title="Deslocamento">
-            <Footprints size={13} /> {s.movement}m
+            <Footprints size={13} /> {Math.max(0, s.movement + mods.movement)}m
           </span>
         </div>
       </header>
+      <div className="master-conditions">
+        <ConditionChips applied={applied} {...(onRemove ? { onRemove } : {})} />
+        {onApply && (
+          <Button variant="ghost" size="sm" onClick={onApply}>
+            <Plus /> Condição
+          </Button>
+        )}
+      </div>
       <div className="master-resources">
         {resourceRows.map(({ key, label }) => {
           const value = clampResource(
@@ -247,12 +306,20 @@ export function AgentControl({
             className={`master-attribute attr-${key}`}
             title={`Rolar ${attributeNames[key]}`}
             disabled={rolling}
-            onClick={() =>
-              void doRoll(attributeNames[key], attributeExpression(effectiveAttribute(s, key)))
-            }
+            onClick={() => {
+              const extra = conditionBonus();
+              void doRoll(
+                attributeNames[key],
+                attributeExpression(
+                  effectiveAttribute(s, key) + conditionDice(mods, key),
+                  extra[0]?.value ?? 0,
+                ),
+                extra,
+              );
+            }}
           >
             <span>{key}</span>
-            <strong>{effectiveAttribute(s, key)}</strong>
+            <strong>{effectiveAttribute(s, key) + conditionDice(mods, key)}</strong>
           </button>
         ))}
       </div>
@@ -280,10 +347,10 @@ export function AgentControl({
             void doRoll(
               `${chosen.name} (${chosen.attribute})`,
               attributeExpression(
-                effectiveAttribute(s, chosen.attribute),
-                chosen.training + chosen.bonus,
+                effectiveAttribute(s, chosen.attribute) + conditionDice(mods, chosen.attribute),
+                chosen.training + chosen.bonus + conditionTestBonus(mods, chosen.name),
               ),
-              skillRollBonuses(chosen),
+              [...skillRollBonuses(chosen), ...conditionBonus(chosen.name)],
             )
           }
         >

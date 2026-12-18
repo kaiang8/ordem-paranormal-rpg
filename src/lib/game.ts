@@ -794,8 +794,14 @@ export function exampleCharacter(): Character {
     updated_at: "",
   };
 }
+/**
+ * Teste de atributo: rola tantos d20 quanto o atributo e fica com o maior. Com 0 (ou menos, por
+ * penalidades de dados), rola 2 d20 (mais um por ponto abaixo de 0) e fica com o pior.
+ */
 export function attributeExpression(value: number, bonus = 0) {
-  return `${value === 0 ? 2 : value}d20${value === 0 ? "kl1" : "kh1"}${bonus >= 0 ? "+" : ""}${bonus}`;
+  const flat = `${bonus >= 0 ? "+" : ""}${bonus}`;
+  if (value <= 0) return `${Math.min(10, 2 - value)}d20kl1${flat}`;
+  return `${Math.min(20, value)}d20kh1${flat}`;
 }
 export function clampResource(value: number, max: number) {
   return Math.min(Math.max(0, Math.round(value)), Math.max(0, max));
@@ -859,4 +865,158 @@ export function metadata(title: string, description: string, image?: string) {
         : []),
     ],
   };
+}
+
+// ---------- Condições ----------
+export const conditionEffectSchema = z.object({
+  /** dados: ±d20 nos testes do atributo; testes: bônus fixo em todos os testes;
+   *  pericia: bônus fixo numa perícia; defesa e deslocamento: valor somado. */
+  type: z.enum(["dados", "testes", "pericia", "defesa", "deslocamento"]),
+  target: z.string().max(60).default(""),
+  value: integer.min(-99).max(99),
+});
+export type ConditionEffect = z.infer<typeof conditionEffectSchema>;
+export const conditionEffectsSchema = z.array(conditionEffectSchema).max(20).default([]);
+export const conditionInputSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(4000).default(""),
+  effects: conditionEffectsSchema,
+});
+export type Condition = {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string;
+  effects: ConditionEffect[];
+  source_id: string | null;
+  updated_at: string;
+};
+export type AppliedCondition = {
+  id: string;
+  campaign_id: string;
+  character_id: string | null;
+  combatant_id: string | null;
+  condition_key: string;
+  snapshot: { name: string; description: string; effects: ConditionEffect[] };
+  duration_rounds: number | null;
+  applied_round: number | null;
+  note: string;
+  created_at: string;
+};
+export type ConditionModifiers = {
+  dice: Partial<Record<Attribute | "todos", number>>;
+  tests: number;
+  skills: Record<string, number>;
+  defense: number;
+  movement: number;
+};
+export function conditionModifiers(
+  applied: Pick<AppliedCondition, "snapshot">[],
+): ConditionModifiers {
+  const mods: ConditionModifiers = { dice: {}, tests: 0, skills: {}, defense: 0, movement: 0 };
+  for (const entry of applied)
+    for (const effect of entry.snapshot.effects ?? []) {
+      if (effect.type === "dados") {
+        const key = (attributes as readonly string[]).includes(effect.target)
+          ? (effect.target as Attribute)
+          : "todos";
+        mods.dice[key] = (mods.dice[key] ?? 0) + effect.value;
+      } else if (effect.type === "testes") mods.tests += effect.value;
+      else if (effect.type === "pericia" && effect.target)
+        mods.skills[effect.target] = (mods.skills[effect.target] ?? 0) + effect.value;
+      else if (effect.type === "defesa") mods.defense += effect.value;
+      else if (effect.type === "deslocamento") mods.movement += effect.value;
+    }
+  return mods;
+}
+/** Dados de d20 do atributo depois das condições. */
+export function conditionDice(mods: ConditionModifiers, attribute: Attribute) {
+  return (mods.dice[attribute] ?? 0) + (mods.dice.todos ?? 0);
+}
+/** Bônus fixo que as condições dão num teste (perícia opcional). */
+export function conditionTestBonus(mods: ConditionModifiers, skill?: string) {
+  return mods.tests + (skill ? (mods.skills[skill] ?? 0) : 0);
+}
+export function describeEffect(effect: ConditionEffect) {
+  const signed = `${effect.value > 0 ? "+" : ""}${effect.value}`;
+  if (effect.type === "dados")
+    return `${signed}d20 em ${effect.target && effect.target !== "todos" ? effect.target : "todos os testes"}`;
+  if (effect.type === "testes") return `${signed} em todos os testes`;
+  if (effect.type === "pericia") return `${signed} em ${effect.target || "perícia"}`;
+  if (effect.type === "defesa") return `${signed} na Defesa`;
+  return `${signed} m de deslocamento`;
+}
+// ---------- Criaturas ----------
+export const creatureAttackSchema = z.object({
+  id: z.string(),
+  name: z.string().max(80),
+  /** Dados de d20 do teste de ataque e bônus somado. */
+  dice: integer.min(0).max(10).default(1),
+  bonus: integer.min(-99).max(99).default(0),
+  damage: z.string().max(100).default(""),
+  damageType: z.string().max(40).default(""),
+  threat: integer.min(2).max(20).default(20),
+  multiplier: integer.min(2).max(10).default(2),
+});
+export type CreatureAttack = z.infer<typeof creatureAttackSchema>;
+export const creatureDataSchema = z.object({
+  element: z.string().max(40).default(""),
+  /** Valor de desafio. */
+  vd: integer.min(0).max(999).default(0),
+  kind: z.string().max(80).default(""),
+  life: integer.min(0).max(99999).default(10),
+  defense: integer.min(0).max(999).default(10),
+  movement: z.string().max(40).default("9m"),
+  attributes: attributeBlock.default({ AGI: 1, FOR: 1, INT: 1, PRE: 1, VIG: 1 }),
+  /** Bônus nas perícias mais usadas pelo mestre. */
+  initiative: integer.min(-99).max(99).default(0),
+  perception: integer.min(-99).max(99).default(0),
+  fortitude: integer.min(-99).max(99).default(0),
+  reflexes: integer.min(-99).max(99).default(0),
+  will: integer.min(-99).max(99).default(0),
+  resistances: resistanceBlock,
+  vulnerabilities: z.string().max(300).default(""),
+  immunities: z.string().max(300).default(""),
+  /** Presença perturbadora: DT do teste de Vontade, dano mental e NEX que fica imune. */
+  presenceDc: integer.min(0).max(99).default(0),
+  presenceDamage: z.string().max(60).default(""),
+  presenceNex: integer.min(0).max(99).default(0),
+  attacks: z.array(creatureAttackSchema).max(12).default([]),
+  abilities: z.string().max(8000).default(""),
+  notes: z.string().max(4000).default(""),
+});
+export type CreatureData = z.infer<typeof creatureDataSchema>;
+export type Creature = {
+  id: string;
+  owner_id: string;
+  name: string;
+  image: string;
+  data: CreatureData;
+  updated_at: string;
+};
+// ---------- Combate ----------
+export type Combat = {
+  id: string;
+  campaign_id: string;
+  round: number;
+  turn_index: number;
+  active: boolean;
+};
+export type Combatant = {
+  id: string;
+  combat_id: string;
+  kind: "character" | "creature";
+  character_id: string | null;
+  creature_id: string | null;
+  name: string;
+  initiative: number;
+  position: number;
+  /** Os jogadores não recebem o PV das criaturas (vem null). */
+  life_current: number | null;
+  life_max: number | null;
+  data: CreatureData | null;
+};
+/** Ordem de iniciativa: maior primeiro; empate mantém a ordem em que entraram. */
+export function initiativeOrder<T extends Pick<Combatant, "initiative" | "position">>(list: T[]) {
+  return [...list].sort((a, b) => b.initiative - a.initiative || a.position - b.position);
 }
