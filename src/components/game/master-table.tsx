@@ -16,6 +16,9 @@ import {
   effectiveAttribute,
   trainingLabel,
   skillRollBonuses,
+  lifeState,
+  sanityState,
+  criticalTurns,
   type RollBonus,
   type Character,
   type Sheet,
@@ -194,9 +197,26 @@ export function AgentControl({
             s.resources[key].current + pending[key],
             s.resources[key].max,
           );
+          const preview = { ...s.resources, [key]: { ...s.resources[key], current: value } };
+          const state =
+            key === "life"
+              ? lifeState({ resources: preview })
+              : key === "sanity"
+                ? sanityState({ resources: preview })
+                : null;
+          const turns = key === "life" ? s.dying : s.maddening;
           return (
             <div key={key} className={`master-resource ${key}`}>
-              <span className="master-resource-label">{label}</span>
+              <span className="master-resource-label">
+                {label}
+                {state && (
+                  <em className={`state-tag ${state}`}>
+                    {state}
+                    {(state === "morrendo" || state === "enlouquecendo") &&
+                      ` ${Math.min(turns, criticalTurns)}/${criticalTurns}`}
+                  </em>
+                )}
+              </span>
               <progress value={value} max={Math.max(1, s.resources[key].max)} />
               <strong>
                 {value}

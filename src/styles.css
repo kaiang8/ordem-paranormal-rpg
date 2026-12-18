@@ -3635,3 +3635,336 @@ h1,
 .roll-history-more > span {
   margin-right: auto;
 }
+
+/* ---------- Patente, categorias, estados, reações e rituais ---------- */
+.inventory-status {
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--card) 70%, transparent);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+.inventory-status-top {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.inventory-status-top > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.inventory-status-top small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+.inventory-status-top strong {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.inventory-status-top .over strong {
+  color: var(--destructive);
+}
+.category-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.category-table th,
+.category-table td {
+  border: 1px solid var(--border);
+  padding: 4px 6px;
+  text-align: center;
+}
+.category-table th[scope="row"],
+.category-table thead th:first-child {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+  width: 34%;
+}
+.category-table thead th {
+  font-family: var(--font-display);
+  font-weight: 500;
+  color: var(--primary);
+}
+.category-table td.over {
+  color: var(--destructive);
+  font-weight: 700;
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+}
+.inventory-warning {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--destructive);
+}
+.item-category {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  color: var(--primary);
+  letter-spacing: 0.05em;
+}
+.ritual-dc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.ritual-dc svg {
+  color: var(--attr-pre);
+}
+.ritual-dc strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.ritual-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 14px;
+  margin: 8px 0 0 40px;
+  font-size: 12px;
+}
+.ritual-details dt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+.ritual-details dd {
+  margin: 1px 0 0;
+}
+.ritual-version strong {
+  color: var(--attr-pre);
+}
+.item-use-button small {
+  font-size: 10px;
+  opacity: 0.75;
+}
+.crit-damage-button {
+  width: auto !important;
+  padding-inline: 6px !important;
+  gap: 2px !important;
+}
+.crit-damage-button small {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--primary);
+}
+.editor-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.editor-details {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+}
+.editor-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.editor-details[open] summary {
+  margin-bottom: 8px;
+}
+.resistance-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 12px;
+}
+.resistance-editor label {
+  display: grid;
+  grid-template-columns: 1fr 52px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.resistance-editor input {
+  height: 28px;
+  padding: 2px 6px;
+  text-align: center;
+}
+/* Reações e resistências no painel de atributos */
+.reaction-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: -18px 0 14px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.reaction-row > span {
+  padding-left: 9px;
+}
+.reaction-row > span + span {
+  border-left: 1px solid var(--border);
+}
+.reaction-row strong {
+  margin-left: 4px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.reaction-row .untrained {
+  opacity: 0.55;
+}
+.resistance-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: -4px 0 16px;
+}
+.resistance-chips .field-caption {
+  width: 100%;
+}
+.resistance-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.resistance-chip strong {
+  color: var(--foreground);
+}
+/* Machucado / Perturbado / Morrendo / Enlouquecendo */
+.state-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid currentColor;
+}
+.resource.life .state-tag {
+  color: var(--life);
+}
+.resource.sanity .state-tag {
+  color: var(--sanity);
+}
+.critical-state {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 9px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--life);
+  background: color-mix(in oklch, var(--life) 14%, transparent);
+  animation: critical-pulse 1.8s ease-in-out infinite;
+}
+.critical-state.sanity {
+  border-color: var(--sanity);
+  background: color-mix(in oklch, var(--sanity) 12%, transparent);
+}
+.critical-state > svg {
+  color: var(--life);
+}
+.critical-state.sanity > svg {
+  color: var(--sanity);
+}
+.critical-state strong {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.critical-state small {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.critical-state.done small {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.turn-pips {
+  display: inline-flex;
+  gap: 4px;
+}
+.turn-pips span {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--life);
+  transform: rotate(45deg);
+}
+.critical-state.sanity .turn-pips span {
+  border-color: var(--sanity);
+}
+.turn-pips span.on {
+  background: var(--life);
+}
+.critical-state.sanity .turn-pips span.on {
+  background: var(--sanity);
+}
+.critical-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+}
+.critical-actions button {
+  height: 26px;
+  font-size: 11px;
+}
+@keyframes critical-pulse {
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--life) 18%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .critical-state {
+    animation: none;
+  }
+}
+/* Marcadores das perícias */
+.skill-mark {
+  margin-left: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted-foreground);
+  top: -0.35em;
+}
+.skill-mark.alert {
+  color: var(--destructive);
+  font-weight: 700;
+}
+.skill-row.locked .skill-roll > span {
+  opacity: 0.6;
+}
+.skill-legend b {
+  font-family: var(--font-mono);
+}
+.master-resource .state-tag {
+  color: var(--muted-foreground);
+}
+.master-resource .state-tag.morrendo,
+.master-resource .state-tag.enlouquecendo {
+  color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 15%, transparent);
+}

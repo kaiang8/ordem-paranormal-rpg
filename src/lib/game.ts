@@ -8,6 +8,35 @@ export const attributeNames = {
   VIG: "Vigor",
 };
 const integer = z.number().int();
+/** Tipos de dano do livro: físicos, paranormais e outros. */
+export const damageTypes = [
+  "Balístico",
+  "Corte",
+  "Impacto",
+  "Perfuração",
+  "Sangue",
+  "Morte",
+  "Conhecimento",
+  "Energia",
+  "Medo",
+  "Mental",
+  "Eletricidade",
+  "Fogo",
+  "Frio",
+  "Químico",
+] as const;
+export const ritualElements = ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"] as const;
+export const rangeOptions = [
+  "Corpo a corpo",
+  "Pessoal",
+  "Toque",
+  "Curto",
+  "Médio",
+  "Longo",
+  "Extremo",
+] as const;
+/** Resistência a dano por tipo (só os tipos com valor aparecem). */
+const resistanceBlock = z.record(z.string().max(40), integer.min(0).max(999)).default({});
 export const attachmentSchema = z.object({
   path: z.string().min(1).max(500),
   name: z.string().max(200),
@@ -38,8 +67,50 @@ const itemFields = z.object({
   secret: z.boolean().default(false),
   /** Preenchido quando o item foi recebido (mestre ou colega) e ainda não foi visto. */
   newFrom: z.string().max(120).default(""),
+  /** Categoria do item (0 a IV), que conta no limite da patente. */
+  category: integer.min(0).max(4).default(0),
+  // Ataques
+  /** Menor resultado natural no d20 que já é crítico (20 = só o 20 natural). */
+  threat: integer.min(2).max(20).default(20),
+  /** Multiplicador dos dados de dano no crítico. */
+  multiplier: integer.min(2).max(10).default(2),
+  damageType: z.string().max(40).default(""),
+  range: z.string().max(40).default(""),
+  /** Perícia somada ao ataque: "auto" = Luta com Força, Pontaria com Agilidade. */
+  attackSkill: z.string().max(60).default("auto"),
+  /** Resistências a dano que o equipamento dá enquanto estiver em uso. */
+  resistances: resistanceBlock,
+  // Rituais
+  circle: integer.min(1).max(4).default(1),
+  element: z.string().max(40).default(""),
+  execution: z.string().max(60).default(""),
+  target: z.string().max(120).default(""),
+  duration: z.string().max(60).default(""),
+  resistance: z.string().max(120).default(""),
+  /** PE a mais para as versões Discente e Verdadeira (0 = o ritual não tem a versão). */
+  discentCost: integer.min(0).max(99).default(0),
+  trueCost: integer.min(0).max(99).default(0),
+  discentText: z.string().max(3000).default(""),
+  trueText: z.string().max(3000).default(""),
 });
-export const itemSchema = itemFields.transform((item) => {
+/** Fichas antigas guardavam o crítico como texto ("19 / x3"); converte quando ainda não há margem. */
+function legacyCritical(raw: unknown) {
+  if (!raw || typeof raw !== "object") return raw;
+  const item = raw as Record<string, unknown>;
+  const text = item["critical"];
+  if (item["threat"] !== undefined || typeof text !== "string" || item["kind"] !== "combate")
+    return raw;
+  const multiplier = /x\s*(\d+)/i.exec(text)?.[1];
+  const threat = /^\s*(\d{1,2})/.exec(text)?.[1];
+  return {
+    ...item,
+    ...(threat && Number(threat) >= 2 && Number(threat) <= 20 ? { threat: Number(threat) } : {}),
+    ...(multiplier && Number(multiplier) >= 2 && Number(multiplier) <= 10
+      ? { multiplier: Number(multiplier) }
+      : {}),
+  };
+}
+export const itemSchema = z.preprocess(legacyCritical, itemFields).transform((item) => {
   const itemType = item.itemType ?? (item.kind === "combate" ? "equipment" : "common");
   const equippable =
     itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario");
@@ -77,6 +148,20 @@ export const sheetSchema = z.object({
   /** Bônus de poderes e regras da casa. */
   carryBonus: integer.min(-99).max(999).default(0),
   effortLimitBonus: integer.min(-99).max(99).default(0),
+  /** Pontos de prestígio e patente ("" = patente calculada pelo prestígio). */
+  prestige: integer.min(0).max(9999).default(0),
+  rank: z.string().max(40).default(""),
+  /** Ajuste no limite de itens por categoria (I, II, III, IV), para poderes e regras da casa. */
+  itemLimitBonus: z.array(integer.min(-9).max(99)).length(4).default([0, 0, 0, 0]),
+  /** Limite de crédito ("" = o da patente). */
+  credit: z.string().max(40).default(""),
+  /** Resistências a dano próprias do agente (poderes, rituais, regras da casa). */
+  resistances: resistanceBlock,
+  /** Turnos seguidos em Morrendo (PV 0) e Enlouquecendo (SAN 0) nesta cena. */
+  dying: integer.min(0).max(9).default(0),
+  maddening: integer.min(0).max(9).default(0),
+  /** Bônus na DT dos rituais. */
+  ritualDcBonus: integer.min(-99).max(99).default(0),
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
@@ -413,6 +498,165 @@ export function applyAutomaticRules(sheet: Sheet): Sheet {
     ? { ...withResources, defense: automaticDefense(withResources) }
     : withResources;
 }
+// ---------- Patente, categorias e crédito ----------
+export const categoryLabels = ["0", "I", "II", "III", "IV"] as const;
+export const creditLevels = ["Baixo", "Médio", "Alto", "Ilimitado"] as const;
+/** Patentes do livro básico: prestígio mínimo, limite de itens por categoria (I–IV) e crédito. */
+export const ranks = [
+  { name: "Recruta", prestige: 0, limits: [2, 0, 0, 0], credit: "Baixo" },
+  { name: "Operador", prestige: 20, limits: [3, 1, 0, 0], credit: "Médio" },
+  { name: "Agente especial", prestige: 50, limits: [3, 2, 1, 0], credit: "Médio" },
+  { name: "Oficial de operações", prestige: 100, limits: [3, 3, 2, 1], credit: "Alto" },
+  { name: "Agente de elite", prestige: 200, limits: [3, 3, 3, 2], credit: "Ilimitado" },
+] as const;
+export type Rank = (typeof ranks)[number];
+export function rankByPrestige(prestige: number): Rank {
+  return [...ranks].reverse().find((rank) => prestige >= rank.prestige) ?? ranks[0];
+}
+/** Patente em uso: a escolhida na ficha ou a que o prestígio dá. */
+export function currentRank(sheet: Pick<Sheet, "rank" | "prestige">): Rank {
+  return ranks.find((rank) => rank.name === sheet.rank) ?? rankByPrestige(sheet.prestige);
+}
+export function itemLimits(sheet: Pick<Sheet, "rank" | "prestige" | "itemLimitBonus">) {
+  const base = currentRank(sheet).limits;
+  return base.map((value, index) => Math.max(0, value + (sheet.itemLimitBonus[index] ?? 0)));
+}
+export function creditLimit(sheet: Pick<Sheet, "rank" | "prestige" | "credit">) {
+  return sheet.credit || currentRank(sheet).credit;
+}
+/** Itens de categoria I a IV carregados (armas e inventário, contando a quantidade). */
+export function itemsPerCategory(sheet: Pick<Sheet, "items">) {
+  const counts = [0, 0, 0, 0];
+  for (const item of sheet.items) {
+    if (item.kind !== "combate" && item.kind !== "inventario") continue;
+    if (item.category < 1) continue;
+    counts[item.category - 1] =
+      (counts[item.category - 1] ?? 0) + Math.max(0, Math.ceil(item.quantity));
+  }
+  return counts;
+}
+// ---------- Estados de PV e SAN ----------
+/** Turnos em Morrendo/Enlouquecendo até o agente morrer ou enlouquecer de vez. */
+export const criticalTurns = 3;
+export function lifeState(sheet: Pick<Sheet, "resources">) {
+  const { current, max } = sheet.resources.life;
+  if (max > 0 && current <= 0) return "morrendo" as const;
+  if (max > 0 && current <= max / 2) return "machucado" as const;
+  return null;
+}
+export function sanityState(sheet: Pick<Sheet, "resources">) {
+  const { current, max } = sheet.resources.sanity;
+  if (max > 0 && current <= 0) return "enlouquecendo" as const;
+  if (max > 0 && current <= max / 2) return "perturbado" as const;
+  return null;
+}
+// ---------- Ataques, resistências e reações ----------
+export function skillBonus(sheet: Pick<Sheet, "skills">, name: string) {
+  const skill = sheet.skills.find((entry) => entry.name === name);
+  return skill ? { skill, total: skill.training + skill.bonus } : null;
+}
+/** Perícia usada no ataque da arma (null = nenhuma). */
+export function attackSkillName(item: Pick<Item, "attackSkill" | "testAttribute">) {
+  if (item.attackSkill === "auto")
+    return item.testAttribute === "FOR" ? "Luta" : item.testAttribute === "AGI" ? "Pontaria" : null;
+  return item.attackSkill || null;
+}
+/** Bônus somados no teste de ataque, na ordem da animação. */
+export function attackBonuses(sheet: Pick<Sheet, "skills">, item: Item): RollBonus[] {
+  const name = attackSkillName(item);
+  const found = name ? skillBonus(sheet, name) : null;
+  return [
+    ...(found
+      ? skillRollBonuses(found.skill).map((bonus) => ({
+          ...bonus,
+          label: `${bonus.label} (${name})`,
+        }))
+      : []),
+    { label: "Bônus da arma", value: item.testBonus },
+  ].filter((bonus) => bonus.value !== 0);
+}
+/** Dano crítico: multiplica só os dados (2d6+3 ×2 → 4d6+3). */
+export function criticalDamage(expression: string, multiplier: number) {
+  return expression.replace(/(\d*)d(\d+)/gi, (_, count: string, sides: string) => {
+    const dice = (count ? Number(count) : 1) * multiplier;
+    return `${dice}d${sides}`;
+  });
+}
+/** Faixa de crítico em texto: "20/x2", "19/x3". */
+export function criticalText(item: Pick<Item, "threat" | "multiplier">) {
+  return `${item.threat}${item.threat < 20 ? "–20" : ""}/x${item.multiplier}`;
+}
+/** Resistências da ficha somadas às dos equipamentos em uso. */
+export function totalResistances(sheet: Pick<Sheet, "resistances" | "items">) {
+  const total: Record<string, number> = { ...sheet.resistances };
+  for (const item of sheet.items)
+    if (isEquipment(item) && item.equipped)
+      for (const [type, value] of Object.entries(item.resistances))
+        total[type] = (total[type] ?? 0) + value;
+  return Object.fromEntries(Object.entries(total).filter(([, value]) => value > 0));
+}
+/** Reações defensivas: Esquiva soma Reflexos na Defesa; Bloqueio dá RD igual a Fortitude. */
+export function defensiveReactions(sheet: Sheet) {
+  const reflexes = skillBonus(sheet, "Reflexos");
+  const fortitude = skillBonus(sheet, "Fortitude");
+  return {
+    dodge: sheet.defense + (reflexes?.total ?? 0),
+    dodgeTrained: (reflexes?.skill.training ?? 0) > 0,
+    block: fortitude?.total ?? 0,
+    blockTrained: (fortitude?.skill.training ?? 0) > 0,
+  };
+}
+// ---------- Rituais ----------
+/** DT para resistir aos rituais: 10 + limite de PE por turno + Presença (+ bônus). */
+export function ritualDc(sheet: Sheet) {
+  return 10 + effortLimitPerTurn(sheet) + effectiveAttribute(sheet, "PRE") + sheet.ritualDcBonus;
+}
+export function canPay(sheet: Pick<Sheet, "resources">, costs: ResourceCosts) {
+  return (
+    sheet.resources.life.current >= costs.life &&
+    sheet.resources.sanity.current >= costs.sanity &&
+    sheet.resources.effort.current >= costs.effort
+  );
+}
+export type RitualVersion = "normal" | "discente" | "verdadeiro";
+export function versionCosts(item: Item, version: RitualVersion): ResourceCosts {
+  const base = itemCosts(item);
+  const extra =
+    version === "discente" ? item.discentCost : version === "verdadeiro" ? item.trueCost : 0;
+  return { ...base, effort: base.effort + extra };
+}
+// ---------- Perícias ----------
+/** Marcadores do livro: + só pode ser usada treinada; * sofre penalidade de carga. */
+export const skillTraits: Record<string, { trainedOnly?: true; load?: true }> = {
+  Acrobacia: { load: true },
+  Adestramento: { trainedOnly: true },
+  Artes: { trainedOnly: true },
+  Ciências: { trainedOnly: true },
+  Crime: { trainedOnly: true, load: true },
+  Furtividade: { load: true },
+  Ocultismo: { trainedOnly: true },
+  Pilotagem: { trainedOnly: true },
+  Profissão: { trainedOnly: true },
+  Religião: { trainedOnly: true },
+  Tática: { trainedOnly: true },
+  Tecnologia: { trainedOnly: true },
+};
+/** Item em branco já com todos os campos (usa os padrões do esquema). */
+export function blankItem(kind: Item["kind"], patch: Partial<Item> = {}): Item {
+  return itemSchema.parse({
+    id: crypto.randomUUID(),
+    name: "Novo registro",
+    kind,
+    itemType: kind === "combate" ? "equipment" : "common",
+    expression: "",
+    description: "",
+    critical: "",
+    cost: 0,
+    quantity: 1,
+    weight: kind === "combate" || kind === "inventario" ? 1 : 0,
+    ...patch,
+  });
+}
 export function newSheet(): Sheet {
   const sheet: Sheet = {
     player: "",
@@ -425,6 +669,14 @@ export function newSheet(): Sheet {
     defenseBonus: 0,
     carryBonus: 0,
     effortLimitBonus: 0,
+    prestige: 0,
+    rank: "",
+    itemLimitBonus: [0, 0, 0, 0],
+    credit: "",
+    resistances: {},
+    dying: 0,
+    maddening: 0,
+    ritualDcBonus: 0,
     movement: 9,
     portrait: "",
     notes: "",
@@ -476,51 +728,62 @@ export function exampleCharacter(): Character {
       ? 5
       : 0,
   }));
+  sheet.prestige = 25;
   sheet.items = [
-    {
+    blankItem("combate", {
       id: "sample-1",
       name: "Revólver",
-      kind: "combate",
-      itemType: "equipment",
       equipped: true,
       expression: "2d6",
-      critical: "19 / x3",
+      threat: 19,
+      multiplier: 3,
+      damageType: "Balístico",
+      range: "Curto",
       testAttribute: "AGI",
-      testBonus: 5,
-      defenseBonus: 0,
-      description: "Alcance curto · Balístico",
-      cost: 0,
-      sanityCost: 0,
-      lifeCost: 0,
-      quantity: 1,
+      category: 1,
       weight: 1,
-      image: "",
-      attachments: [],
-      secret: false,
-      newFrom: "",
-    },
-    {
+    }),
+    blankItem("combate", {
       id: "sample-2",
       name: "Punhal",
-      kind: "combate",
-      itemType: "equipment",
-      equipped: false,
       expression: "1d4",
-      critical: "x2",
+      damageType: "Perfuração",
+      range: "Corpo a corpo",
       testAttribute: "FOR",
-      testBonus: 0,
-      defenseBonus: 0,
-      description: "Corpo a corpo · Perfuração",
-      cost: 0,
-      sanityCost: 0,
-      lifeCost: 0,
-      quantity: 1,
       weight: 1,
-      image: "",
-      attachments: [],
-      secret: false,
-      newFrom: "",
-    },
+    }),
+    blankItem("inventario", {
+      id: "sample-3",
+      name: "Colete leve",
+      itemType: "equipment",
+      equipped: true,
+      defenseBonus: 5,
+      category: 1,
+      weight: 2,
+    }),
+    blankItem("inventario", {
+      id: "sample-4",
+      name: "Kit de perícia (Tecnologia)",
+      weight: 1,
+    }),
+    blankItem("rituais", {
+      id: "sample-5",
+      name: "Decadência",
+      element: "Morte",
+      circle: 1,
+      cost: 1,
+      execution: "Padrão",
+      range: "Toque",
+      target: "1 ser",
+      duration: "Instantânea",
+      resistance: "Fortitude reduz à metade",
+      expression: "2d8+2",
+      discentCost: 2,
+      trueCost: 5,
+      description: "Exemplo de ritual: o alvo sofre dano de Morte.",
+      discentText: "Versão mais forte, com mais dados de dano.",
+      trueText: "Versão máxima, que atinge mais alvos.",
+    }),
   ];
   return {
     id: "example",

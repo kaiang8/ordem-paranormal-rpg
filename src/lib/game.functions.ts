@@ -10,6 +10,8 @@ import {
   resourceKeys,
   sheetSchema,
   itemSchema,
+  versionCosts,
+  canPay,
   type Item,
   type Sheet,
   type Character,
@@ -247,6 +249,62 @@ export const useCharacterItem = createServerFn({ method: "POST" })
     }
     if (!row) throw new Error("Ficha não encontrada.");
     return character(row);
+  });
+/** Ritual nas versões Discente ou Verdadeira: desconta o custo maior e registra o uso. */
+export const useRitualVersion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        character_id: z.uuid(),
+        item_id: z.string().min(1).max(200),
+        version: z.enum(["discente", "verdadeiro"]),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const state: { used: { item: Item; costs: ReturnType<typeof versionCosts> } | null } = {
+      used: null,
+    };
+    const saved = await mutateSheet(data.character_id, (sheet, row) => {
+      if (row.owner_id !== context.userId) throw new Error("Só o dono pode usar este ritual.");
+      const item = sheet.items.find((entry) => entry.id === data.item_id);
+      if (!item || item.kind !== "rituais") throw new Error("Ritual não encontrado.");
+      const extra = data.version === "discente" ? item.discentCost : item.trueCost;
+      if (extra <= 0) throw new Error("Este ritual não tem essa versão.");
+      const costs = versionCosts(item, data.version);
+      if (!canPay(sheet, costs)) throw new Error("PV, sanidade ou PE insuficientes para este uso.");
+      state.used = { item, costs };
+      return {
+        ...sheet,
+        resources: {
+          life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
+          sanity: {
+            ...sheet.resources.sanity,
+            current: sheet.resources.sanity.current - costs.sanity,
+          },
+          effort: {
+            ...sheet.resources.effort,
+            current: sheet.resources.effort.current - costs.effort,
+          },
+        },
+      };
+    });
+    const used = state.used;
+    if (!saved || !used) throw new Error("Ficha não encontrada.");
+    const { error } = await (await admin()).from("item_uses").insert({
+      owner_id: context.userId,
+      character_id: saved.id,
+      campaign_id: saved.campaign_id,
+      character_name: saved.name,
+      item_id: used.item.id,
+      item_kind: "rituais",
+      item_name: `${used.item.name} (${data.version === "discente" ? "Discente" : "Verdadeiro"})`,
+      costs: used.costs,
+      quantity_used: 0,
+    });
+    check(error);
+    return saved;
   });
 export const listItemUses = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

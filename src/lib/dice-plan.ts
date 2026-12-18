@@ -43,10 +43,13 @@ export function flatModifier(expression: string) {
     0,
   );
 }
-/** 20 natural ou 1 natural no d20 que vale (os descartados não contam). */
-export function criticalOf(dice: ShownDie[]): "success" | "failure" | null {
+/**
+ * Crítico no d20 que vale (os descartados não contam): 20 natural, ou a partir da margem de
+ * ameaça da arma; 1 natural é falha crítica.
+ */
+export function criticalOf(dice: ShownDie[], threat = 20): "success" | "failure" | null {
   const kept = dice.filter((die) => die.sides === 20 && !die.dropped);
-  if (kept.some((die) => die.value === 20)) return "success";
+  if (kept.some((die) => die.value >= Math.min(20, threat))) return "success";
   if (kept.some((die) => die.value === 1)) return "failure";
   return null;
 }

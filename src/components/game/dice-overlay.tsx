@@ -103,11 +103,17 @@ type Shown = {
   result?: RollResult;
   dice?: ShownDie[];
   bonuses: RollBonus[];
+  threat: number;
   step: number;
   settled: boolean;
 };
 type Handle = { finish: (result: RollResult) => void | Promise<void>; cancel: () => void };
-type Begin = (label: string, expression: string, bonuses?: RollBonus[]) => Handle;
+type Begin = (
+  label: string,
+  expression: string,
+  bonuses?: RollBonus[],
+  options?: { threat?: number },
+) => Handle;
 const DiceContext = createContext<{ begin: Begin } | null>(null);
 
 /** Use em volta de cada rolagem: begin() antes de pedir ao servidor, finish() com o resultado. */
@@ -141,7 +147,13 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
     [],
   );
   const begin = useCallback(
-    (label: string, expression: string, given: RollBonus[] = []): Handle => {
+    (
+      label: string,
+      expression: string,
+      given: RollBonus[] = [],
+      options: { threat?: number } = {},
+    ): Handle => {
+      const threat = options.threat ?? 20;
       const id = ++counter.current;
       const groups = diceGroups(expression);
       const mode = animated && hasWebGL() && canAnimate3d(groups) ? "3d" : "light";
@@ -151,7 +163,7 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
       const flat = flatModifier(expression);
       const bonuses =
         given.length > 0 ? given : flat !== 0 ? [{ label: "Modificador", value: flat }] : [];
-      setShown({ id, label, expression, mode, bonuses, step: 0, settled: false });
+      setShown({ id, label, expression, mode, bonuses, threat, step: 0, settled: false });
       let started: Promise<Stage | null> = Promise.resolve(null);
       if (mode === "3d") {
         stageModule ??= import("./dice-3d");
@@ -200,7 +212,7 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
               if (counter.current !== id) return;
               setShown((current) => (current?.id === id ? { ...current, step } : current));
             }
-            hideLater((created ? 2200 : 2400) + (criticalOf(dice) ? 900 : 0));
+            hideLater((created ? 2200 : 2400) + (criticalOf(dice, threat) ? 900 : 0));
           });
         },
         cancel() {
@@ -219,7 +231,10 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
     ? diceTotal + shown.bonuses.slice(0, shown.step).reduce((sum, bonus) => sum + bonus.value, 0)
     : 0;
   const finished = !!shown && shown.step >= shown.bonuses.length;
-  const critical = shown?.dice ? criticalOf(shown.dice) : null;
+  const critical = shown?.dice ? criticalOf(shown.dice, shown.threat) : null;
+  const natural20 = !!shown?.dice?.some(
+    (die) => die.sides === 20 && !die.dropped && die.value === 20,
+  );
   return (
     <DiceContext.Provider value={{ begin }}>
       {children}
@@ -244,7 +259,11 @@ export function DiceProvider({ children }: { children: React.ReactNode }) {
             >
               {critical && (
                 <span className="dice-crit-banner">
-                  {critical === "success" ? "Sucesso crítico!" : "Falha crítica"}
+                  {critical === "failure"
+                    ? "Falha crítica"
+                    : natural20
+                      ? "Sucesso crítico!"
+                      : "Acerto crítico!"}
                 </span>
               )}
               <span className="dice-result-label">{shown.label}</span>

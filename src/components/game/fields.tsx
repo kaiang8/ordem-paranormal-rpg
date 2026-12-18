@@ -32,6 +32,8 @@ export function Field({
     </label>
   );
 }
+/** O Select não aceita item com valor vazio; "" vira este marcador só dentro do componente. */
+const emptyValue = "__vazio__";
 export function Choice({
   label,
   value,
@@ -48,13 +50,17 @@ export function Choice({
   return (
     <label className="field-label">
       {label}
-      <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <Select
+        value={value === "" ? emptyValue : value}
+        onValueChange={(next) => onChange(next === emptyValue ? "" : next)}
+        disabled={disabled}
+      >
         <SelectTrigger aria-label={label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
+            <SelectItem key={o.value} value={o.value === "" ? emptyValue : o.value}>
               {o.label}
             </SelectItem>
           ))}

@@ -15,6 +15,7 @@ import {
   consumeItem,
   canUseItem,
   isEquipment,
+  blankItem,
 } from "@/lib/game";
 import { rollDice, validateExpression } from "@/lib/dice";
 describe("Regras da ficha", () => {
@@ -144,28 +145,19 @@ describe("Regras da ficha", () => {
   });
   it("preserva ritual e dano personalizados na exportação", () => {
     const c = exampleCharacter();
-    c.sheet.items.push({
-      id: "custom",
-      name: "Ritual próprio",
-      kind: "rituais",
-      itemType: "common",
-      equipped: false,
-      expression: "4d8+2",
-      description: "Efeito do grupo",
-      critical: "",
-      testAttribute: "INT",
-      testBonus: 0,
-      defenseBonus: 0,
-      cost: 3,
-      sanityCost: 2,
-      lifeCost: 1,
-      quantity: 1,
-      weight: 0,
-      image: "",
-      attachments: [],
-      secret: false,
-      newFrom: "",
-    });
+    c.sheet.items.push(
+      blankItem("rituais", {
+        id: "custom",
+        name: "Ritual próprio",
+        expression: "4d8+2",
+        description: "Efeito do grupo",
+        testAttribute: "INT",
+        cost: 3,
+        sanityCost: 2,
+        lifeCost: 1,
+        weight: 0,
+      }),
+    );
     const imported = decodeExport(exportCharacter(c));
     expect(imported.sheet.items.find((i) => i.id === "custom")?.expression).toBe("4d8+2");
     expect(imported.sheet.items.find((i) => i.id === "custom")?.cost).toBe(3);

@@ -73,6 +73,7 @@ import {
   createRoll,
   createMasterRoll,
   useCharacterItem,
+  useRitualVersion,
   offerItem,
   incomingOffers,
   respondOffer,
@@ -113,7 +114,31 @@ import {
   type RollBonus,
   defaultSkillAttribute,
   skillRollBonuses,
+  blankItem,
+  categoryLabels,
+  creditLevels,
+  ranks,
+  currentRank,
+  rankByPrestige,
+  lifeState,
+  sanityState,
+  attackBonuses,
+  attackSkillName,
+  criticalDamage,
+  criticalText,
+  totalResistances,
+  defensiveReactions,
+  ritualDc,
+  versionCosts,
+  canPay,
+  skillTraits,
+  damageTypes,
+  ritualElements,
+  rangeOptions,
+  type RitualVersion,
+  type RollResult,
 } from "@/lib/game";
+import { CriticalState, InventoryStatus, ResistanceChips, ResistanceEditor } from "./sheet-parts";
 import { validateExpression, rollDice } from "@/lib/dice";
 import { supabase } from "@/integrations/supabase/client";
 import { Field, Choice } from "./fields";
@@ -179,7 +204,8 @@ function CharacterSheet({
   const saveResources = useServerFn(saveCharacterResources);
   const remove = useServerFn(deleteCharacter);
   const roll = useServerFn(createRoll);
-  const useItem = useServerFn(useCharacterItem);
+  const applyItem = useServerFn(useCharacterItem);
+  const applyVersion = useServerFn(useRitualVersion);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const dice = useDiceRoll();
@@ -334,18 +360,28 @@ function CharacterSheet({
       toast.error("Salve suas alterações antes de sair.");
     }
   }
-  async function doRoll(label: string, exp: string, bonuses: RollBonus[] = []) {
+  async function doRoll(
+    label: string,
+    exp: string,
+    bonuses: RollBonus[] = [],
+    threat = 20,
+  ): Promise<RollResult | null> {
     let handle: ReturnType<typeof dice.begin> | null = null;
     try {
       validateExpression(exp);
       setRolling(true);
-      handle = dice.begin(viewer ? `${label} · teste, não registrado` : label, exp, bonuses);
+      handle = dice.begin(viewer ? `${label} · teste, não registrado` : label, exp, bonuses, {
+        threat,
+      });
       if (viewer) {
-        void handle.finish(rollDice(exp));
+        const result = rollDice(exp);
+        void handle.finish(result);
+        return result;
       } else if (master && !editable) {
         const result = await masterRoll({ data: { character_id: ch.id, label, expression: exp } });
         void handle.finish(result.result);
         await qc.invalidateQueries({ queryKey: ["rolls"] });
+        return result.result;
       } else if (example) {
         const result = rollDice(exp);
         void handle.finish(result);
@@ -366,19 +402,62 @@ function CharacterSheet({
             ...prev,
           ].slice(0, 60),
         );
+        return result;
       } else {
         const result = await roll({
           data: { character_id: ch.id, label, expression: exp, audience },
         });
         void handle.finish(result.result);
         await qc.invalidateQueries({ queryKey: ["rolls"] });
+        return result.result;
       }
     } catch (e) {
       handle?.cancel();
       toast.error(e instanceof Error ? e.message : "Não foi possível rolar.");
+      return null;
     } finally {
       setRolling(false);
     }
+  }
+  /** O d20 que valeu no teste (maior, ou menor com atributo 0). */
+  function keptD20(result: RollResult) {
+    const body = result.output.slice(result.output.indexOf(":") + 1);
+    const first = /\[([^\]]*)\]/.exec(body)?.[1] ?? "";
+    const kept = first
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry && !/d$/.test(entry))
+      .map((entry) => Number.parseInt(entry, 10))
+      .filter((value) => !Number.isNaN(value));
+    return kept.length ? Math.max(...kept) : null;
+  }
+  async function attack(weapon: Item) {
+    const bonuses = attackBonuses(s, weapon);
+    const total = bonuses.reduce((sum, bonus) => sum + bonus.value, 0);
+    const result = await doRoll(
+      `Ataque: ${weapon.name}`,
+      attributeExpression(effectiveAttribute(s, weapon.testAttribute), total),
+      bonuses,
+      weapon.threat,
+    );
+    const natural = result ? keptD20(result) : null;
+    if (natural !== null && natural >= weapon.threat && weapon.expression) {
+      toast.success(`Crítico com ${weapon.name}!`, {
+        description: `Dano ×${weapon.multiplier}: ${criticalDamage(weapon.expression, weapon.multiplier)}`,
+        action: {
+          label: "Rolar dano crítico",
+          onClick: () => void rollDamage(weapon, true),
+        },
+        duration: 12000,
+      });
+    }
+  }
+  function rollDamage(weapon: Item, critical = false) {
+    const type = weapon.damageType ? ` (${weapon.damageType})` : "";
+    return doRoll(
+      `${critical ? "Dano crítico" : "Dano"}: ${weapon.name}${type}`,
+      critical ? criticalDamage(weapon.expression, weapon.multiplier) : weapon.expression,
+    );
   }
   function toggleEquipment(itemId: string) {
     if (!editable) return;
@@ -390,14 +469,41 @@ function CharacterSheet({
       ),
     });
   }
-  async function doUseItem(target: Item) {
-    if (!editable || usingItem || !canUseItem(s, target)) {
-      if (!canUseItem(s, target)) toast.error("Recursos insuficientes ou consumível esgotado.");
+  async function doUseItem(target: Item, version: RitualVersion = "normal") {
+    const costs = versionCosts(target, version);
+    const payable = version === "normal" ? canUseItem(s, target) : canPay(s, costs);
+    if (!editable || usingItem || !payable) {
+      if (!payable) toast.error("Recursos insuficientes ou consumível esgotado.");
       return;
     }
+    const usedName =
+      version === "normal"
+        ? target.name
+        : `${target.name} (${version === "discente" ? "Discente" : "Verdadeiro"})`;
     if (example) {
-      const costs = itemCosts(target);
-      setCh((prev) => ({ ...prev, sheet: consumeItem(prev.sheet, target.id) }));
+      setCh((prev) => ({
+        ...prev,
+        sheet:
+          version === "normal"
+            ? consumeItem(prev.sheet, target.id)
+            : {
+                ...prev.sheet,
+                resources: {
+                  life: {
+                    ...prev.sheet.resources.life,
+                    current: prev.sheet.resources.life.current - costs.life,
+                  },
+                  sanity: {
+                    ...prev.sheet.resources.sanity,
+                    current: prev.sheet.resources.sanity.current - costs.sanity,
+                  },
+                  effort: {
+                    ...prev.sheet.resources.effort,
+                    current: prev.sheet.resources.effort.current - costs.effort,
+                  },
+                },
+              },
+      }));
       setExampleUses((prev) => [
         {
           id: crypto.randomUUID(),
@@ -406,22 +512,25 @@ function CharacterSheet({
           campaign_id: null,
           character_name: ch.name,
           item_id: target.id,
-          item_name: target.name,
+          item_name: usedName,
           item_kind: target.kind,
           costs,
-          quantity_used: target.itemType === "consumable" ? 1 : 0,
+          quantity_used: version === "normal" && target.itemType === "consumable" ? 1 : 0,
           created_at: new Date().toISOString(),
         },
         ...prev,
       ]);
-      toast.success(`${target.name} usado.`);
+      toast.success(`${usedName} usado.`);
       return;
     }
     setUsingItem(target.id);
     try {
       if (JSON.stringify(latest.current) !== baseline.current) await persist(latest.current);
       const before = latest.current;
-      const saved = await useItem({ data: { character_id: ch.id, item_id: target.id } });
+      const saved =
+        version === "normal"
+          ? await applyItem({ data: { character_id: ch.id, item_id: target.id } })
+          : await applyVersion({ data: { character_id: ch.id, item_id: target.id, version } });
       baseline.current = JSON.stringify(saved);
       setCh((prev) => {
         const merged =
@@ -452,7 +561,7 @@ function CharacterSheet({
           : []),
       ]);
       setStatus("Salvo");
-      toast.success(`${target.name} usado. Os custos foram descontados.`);
+      toast.success(`${usedName} usado. Os custos foram descontados.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível usar este registro.");
     } finally {
@@ -500,28 +609,8 @@ function CharacterSheet({
     }
   }
   function newItem() {
-    setItem({
-      id: crypto.randomUUID(),
-      name: "",
-      kind: tab === "descricao" ? "combate" : tab,
-      itemType: tab === "combate" || tab === "descricao" ? "equipment" : "common",
-      equipped: false,
-      expression: "",
-      description: "",
-      critical: "",
-      testAttribute: "AGI",
-      testBonus: 0,
-      defenseBonus: 0,
-      cost: 0,
-      sanityCost: 0,
-      lifeCost: 0,
-      quantity: 1,
-      weight: 1,
-      image: "",
-      attachments: [],
-      secret: false,
-      newFrom: "",
-    });
+    const kind = tab === "descricao" ? "combate" : tab;
+    setItem({ ...blankItem(kind), name: "" });
   }
   function saveItem() {
     if (!item || !item.name.trim()) return;
@@ -627,6 +716,12 @@ function CharacterSheet({
   const load = carriedLoad(s);
   const capacity = carryCapacity(s);
   const overloaded = load > capacity;
+  const rank = currentRank(s);
+  const lifeNow = lifeState(s);
+  const sanityNow = sanityState(s);
+  const resistances = totalResistances(s);
+  const reactions = defensiveReactions(s);
+  const dc = ritualDc(s);
   const customSkills = s.skills.filter((skill) => !isDefaultSkill(skill.name));
   const trimmedSkillName = newSkillName.trim();
   const skillNameTaken = s.skills.some(
@@ -659,6 +754,14 @@ function CharacterSheet({
     { id: "inventario", label: "Inventário", icon: Package },
     ...(editable ? [{ id: "descricao" as const, label: "Descrição", icon: BookOpen }] : []),
   ] as const;
+  // Ao sair de Morrendo/Enlouquecendo (curado pelo mestre ou pelo dono), a contagem recomeça.
+  useEffect(() => {
+    if (!editable) return;
+    const patch: Partial<Sheet> = {};
+    if (lifeNow !== "morrendo" && s.dying > 0) patch.dying = 0;
+    if (sanityNow !== "enlouquecendo" && s.maddening > 0) patch.maddening = 0;
+    if (Object.keys(patch).length) patchSheet(patch);
+  }, [editable, lifeNow, sanityNow, s.dying, s.maddening]);
   return (
     <main className="sheet-page">
       <div className="sheet-breadcrumb">
@@ -793,6 +896,7 @@ function CharacterSheet({
             <span>{s.className || "Sem classe"}</span>
             <span>{s.origin || "Sem origem"}</span>
             <span>{s.track || "Sem trilha"}</span>
+            <span title={`Prestígio ${s.prestige}`}>{rank.name}</span>
           </div>
         </div>
         <div className="identity-extra">
@@ -855,11 +959,22 @@ function CharacterSheet({
                       Dano <strong>{entry.expression}</strong>
                     </span>
                   )}
-                  {entry.critical && (
+                  {entry.kind === "combate" && entry.expression ? (
                     <span>
-                      Crítico <strong>{entry.critical}</strong>
+                      Crítico <strong>{criticalText(entry)}</strong>
                     </span>
+                  ) : (
+                    entry.critical && (
+                      <span>
+                        Crítico <strong>{entry.critical}</strong>
+                      </span>
+                    )
                   )}
+                  {Object.entries(entry.resistances).map(([type, value]) => (
+                    <span key={type}>
+                      RD {type} <strong>{value}</strong>
+                    </span>
+                  ))}
                   {entry.defenseBonus !== 0 && (
                     <span>
                       Defesa{" "}
@@ -951,6 +1066,21 @@ function CharacterSheet({
               </strong>
             </div>
           </div>
+          <div className="reaction-row">
+            <span
+              className={reactions.dodgeTrained ? "" : "untrained"}
+              title="Reação Esquiva: soma Reflexos na Defesa contra um ataque"
+            >
+              Esquiva <strong>{reactions.dodge}</strong>
+            </span>
+            <span
+              className={reactions.blockTrained ? "" : "untrained"}
+              title="Reação Bloqueio: resistência a dano igual ao bônus de Fortitude contra um ataque corpo a corpo"
+            >
+              Bloqueio <strong>RD {reactions.block}</strong>
+            </span>
+          </div>
+          <ResistanceChips values={resistances} />
           {master && !editable && (
             <p className="master-resource-note">
               Como mestre, você pode ajustar os valores atuais de PV, SAN e PE.
@@ -989,6 +1119,12 @@ function CharacterSheet({
                   <span>
                     <Icon size={15} />
                     {label}
+                    {key === "life" && lifeNow === "machucado" && (
+                      <em className="state-tag">Machucado</em>
+                    )}
+                    {key === "sanity" && sanityNow === "perturbado" && (
+                      <em className="state-tag">Perturbado</em>
+                    )}
                   </span>
                   <span>
                     {s.resources[key].current} <small>/ {s.resources[key].max}</small>
@@ -1037,6 +1173,22 @@ function CharacterSheet({
                     </Button>
                   ))}
                 </div>
+                {key === "life" && lifeNow === "morrendo" && (
+                  <CriticalState
+                    kind="life"
+                    turns={s.dying}
+                    editable={editable}
+                    onChange={(dying) => patchSheet({ dying })}
+                  />
+                )}
+                {key === "sanity" && sanityNow === "enlouquecendo" && (
+                  <CriticalState
+                    kind="sanity"
+                    turns={s.maddening}
+                    editable={editable}
+                    onChange={(maddening) => patchSheet({ maddening })}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -1094,7 +1246,9 @@ function CharacterSheet({
               .map((skill) => (
                 <div
                   key={skill.name}
-                  className={`skill-row ${skill.training > 0 ? "trained" : ""}`}
+                  className={`skill-row ${skill.training > 0 ? "trained" : ""} ${
+                    skillTraits[skill.name]?.trainedOnly && skill.training === 0 ? "locked" : ""
+                  }`}
                 >
                   <Button
                     variant="ghost"
@@ -1114,6 +1268,23 @@ function CharacterSheet({
                   >
                     <SkillBadge name={skill.name} attribute={skill.attribute} />
                     <span>{skill.name}</span>
+                    {skillTraits[skill.name]?.trainedOnly && (
+                      <sup className="skill-mark" title="Somente treinada">
+                        +
+                      </sup>
+                    )}
+                    {skillTraits[skill.name]?.load && (
+                      <sup
+                        className={`skill-mark ${overloaded ? "alert" : ""}`}
+                        title={
+                          overloaded
+                            ? "Penalidade de carga: você está sobrecarregado"
+                            : "Sofre penalidade de carga"
+                        }
+                      >
+                        *
+                      </sup>
+                    )}
                   </Button>
                   <select
                     className={`skill-attribute-select attr-${skill.attribute} ${
@@ -1192,7 +1363,7 @@ function CharacterSheet({
           </div>
           <p className="skill-legend">
             Treino: — destreinado · +5 treinado · +10 veterano · +15 expert. Clique no atributo para
-            usar outro no teste.
+            usar outro no teste. <b>+</b> somente treinada · <b>*</b> penalidade de carga.
           </p>
           {editable && (
             <Button
@@ -1230,13 +1401,15 @@ function CharacterSheet({
             )}
           </div>
           {(tab === "combate" || tab === "inventario") && (
+            <InventoryStatus sheet={s} load={load} capacity={capacity} />
+          )}
+          {tab === "rituais" && (
             <p
-              className={`load-meter ${overloaded ? "overloaded" : ""}`}
-              title={`Capacidade de carga: 5 espaços por ponto de Força (2 com Força 0)${s.carryBonus ? `, ${s.carryBonus > 0 ? "+" : ""}${s.carryBonus} de bônus` : ""}`}
+              className="ritual-dc"
+              title={`10 + limite de PE por turno (${effortLimit}) + Presença (${effectiveAttribute(s, "PRE")})${s.ritualDcBonus ? ` + bônus (${s.ritualDcBonus})` : ""}`}
             >
-              <Backpack size={13} />
-              Carga: <strong>{load}</strong> / {capacity} espaços
-              {overloaded && <span>Sobrecarregado</span>}
+              <ScrollText size={13} />
+              DT dos seus rituais: <strong>{dc}</strong>
             </p>
           )}
           {tab === "descricao" ? (
@@ -1281,6 +1454,16 @@ function CharacterSheet({
                         </h3>
                         <p>
                           {(tab === "combate" || tab === "inventario") && (
+                            <span className="item-category" title="Categoria do item">
+                              CAT. {categoryLabels[i.category]}
+                            </span>
+                          )}
+                          {tab === "rituais" && (
+                            <span className="item-kind">
+                              {i.circle}º CÍRCULO{i.element ? ` · ${i.element.toUpperCase()}` : ""}
+                            </span>
+                          )}
+                          {(tab === "combate" || tab === "inventario") && (
                             <span className="item-kind">
                               {i.itemType === "equipment"
                                 ? "EQUIPAMENTO"
@@ -1293,10 +1476,24 @@ function CharacterSheet({
                           )}
                           {i.expression && (
                             <span>
-                              Dano: <strong>{i.expression}</strong>
+                              {tab === "rituais" ? "Efeito" : "Dano"}:{" "}
+                              <strong>{i.expression}</strong>
+                              {i.damageType && tab === "combate" ? ` ${i.damageType}` : ""}
                             </span>
                           )}
-                          {i.critical && <span>Crítico: {i.critical}</span>}
+                          {tab === "combate" && i.expression && (
+                            <span>Crítico: {criticalText(i)}</span>
+                          )}
+                          {tab !== "combate" && i.critical && <span>Crítico: {i.critical}</span>}
+                          {tab === "combate" && i.range && <span>{i.range}</span>}
+                          {tab === "combate" && attackSkillName(i) && (
+                            <span>Ataque: {attackSkillName(i)}</span>
+                          )}
+                          {Object.entries(i.resistances).map(([type, value]) => (
+                            <span key={type}>
+                              RD {type} {value}
+                            </span>
+                          ))}
                           {isUsableItem(i) && <span>Custo: {formatCosts(itemCosts(i))}</span>}
                           {isUsableItem(i) && i.cost > effortLimit && (
                             <span className="text-destructive">
@@ -1349,6 +1546,31 @@ function CharacterSheet({
                             Usar
                           </Button>
                         )}
+                        {i.kind === "rituais" &&
+                          (
+                            [
+                              ["discente", "Discente", i.discentCost],
+                              ["verdadeiro", "Verdadeiro", i.trueCost],
+                            ] as const
+                          )
+                            .filter(([, , extra]) => extra > 0)
+                            .map(([version, label, extra]) => (
+                              <Button
+                                key={version}
+                                variant="outline"
+                                size="sm"
+                                className="item-use-button"
+                                title={`${label}: ${formatCosts(versionCosts(i, version))}${versionCosts(i, version).effort > effortLimit ? " · acima do limite de PE por turno" : ""}`}
+                                disabled={
+                                  !editable ||
+                                  usingItem !== null ||
+                                  !canPay(s, versionCosts(i, version))
+                                }
+                                onClick={() => void doUseItem(i, version)}
+                              >
+                                {label} <small>+{extra}</small>
+                              </Button>
+                            ))}
                         {isEquipment(i) && (
                           <Button
                             variant={i.equipped ? "secondary" : "outline"}
@@ -1365,21 +1587,10 @@ function CharacterSheet({
                           <Button
                             variant="ghost"
                             size="icon"
-                            title={`Teste de ataque ${i.name}`}
+                            title={`Teste de ataque ${i.name}${attackSkillName(i) ? ` (${attackSkillName(i)})` : ""}`}
                             aria-label={`Teste de ataque ${i.name}`}
                             disabled={rolling}
-                            onClick={() =>
-                              void doRoll(
-                                `Ataque: ${i.name} (${i.testAttribute})`,
-                                attributeExpression(
-                                  effectiveAttribute(s, i.testAttribute),
-                                  i.testBonus,
-                                ),
-                                i.testBonus
-                                  ? [{ label: "Bônus do ataque", value: i.testBonus }]
-                                  : [],
-                              )
-                            }
+                            onClick={() => void attack(i)}
                           >
                             <Swords />
                           </Button>
@@ -1388,12 +1599,34 @@ function CharacterSheet({
                           <Button
                             variant="ghost"
                             size="icon"
-                            title={`Rolar ${i.name}`}
-                            aria-label={`Rolar ${i.name}`}
+                            title={
+                              tab === "combate" ? `Rolar dano de ${i.name}` : `Rolar ${i.name}`
+                            }
+                            aria-label={
+                              tab === "combate" ? `Rolar dano de ${i.name}` : `Rolar ${i.name}`
+                            }
                             disabled={rolling}
-                            onClick={() => void doRoll(i.name, i.expression)}
+                            onClick={() =>
+                              void (tab === "combate"
+                                ? rollDamage(i)
+                                : doRoll(i.name, i.expression))
+                            }
                           >
                             <Dices />
+                          </Button>
+                        )}
+                        {tab === "combate" && i.expression && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="crit-damage-button"
+                            title={`Dano crítico de ${i.name}: ${criticalDamage(i.expression, i.multiplier)}`}
+                            aria-label={`Rolar dano crítico de ${i.name}`}
+                            disabled={rolling}
+                            onClick={() => void rollDamage(i, true)}
+                          >
+                            <Dices />
+                            <small>×{i.multiplier}</small>
                           </Button>
                         )}
                         <Button
@@ -1454,10 +1687,46 @@ function CharacterSheet({
                             </button>
                           </p>
                         ))}
+                    {expanded === i.id && i.kind === "rituais" && (
+                      <dl className="ritual-details">
+                        {(
+                          [
+                            ["Execução", i.execution],
+                            ["Alcance", i.range],
+                            ["Alvo", i.target],
+                            ["Duração", i.duration],
+                            ["Resistência", i.resistance],
+                          ] as const
+                        )
+                          .filter(([, value]) => value)
+                          .map(([term, value]) => (
+                            <div key={term}>
+                              <dt>{term}</dt>
+                              <dd>{value}</dd>
+                            </div>
+                          ))}
+                      </dl>
+                    )}
                     {expanded === i.id && (
                       <p className="item-description">
                         {i.description || "Sem informações adicionais."}
                       </p>
+                    )}
+                    {expanded === i.id && i.kind === "rituais" && (
+                      <>
+                        {i.discentCost > 0 && (
+                          <p className="item-description ritual-version">
+                            <strong>Discente (+{i.discentCost} PE).</strong>{" "}
+                            {i.discentText || "Sem descrição."}
+                          </p>
+                        )}
+                        {i.trueCost > 0 && (
+                          <p className="item-description ritual-version">
+                            <strong>Verdadeiro (+{i.trueCost} PE).</strong>{" "}
+                            {i.trueText || "Sem descrição."}
+                          </p>
+                        )}
+                      </>
                     )}
                   </article>
                 ))}
@@ -1672,7 +1941,81 @@ function CharacterSheet({
                 patchSheet({ effortLimitBonus: Math.max(-99, Math.min(99, Number(v))) })
               }
             />
+            <Field
+              label="Bônus na DT dos rituais"
+              type="number"
+              value={s.ritualDcBonus}
+              onChange={(v) =>
+                patchSheet({ ritualDcBonus: Math.max(-99, Math.min(99, Number(v))) })
+              }
+            />
           </div>
+          <div className="editor-help">
+            <strong>Patente e prestígio</strong>
+            <span>
+              Pelo prestígio, a patente seria {rankByPrestige(s.prestige).name}. Escolha outra se a
+              mesa decidir diferente. O limite de itens e o crédito vêm da patente.
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Field
+              label="Pontos de prestígio"
+              type="number"
+              value={s.prestige}
+              onChange={(v) =>
+                patchSheet({ prestige: Math.max(0, Math.min(9999, Math.round(Number(v)) || 0)) })
+              }
+            />
+            <Choice
+              label="Patente"
+              value={s.rank}
+              onChange={(value) => patchSheet({ rank: value })}
+              options={[
+                { value: "", label: `Pelo prestígio (${rankByPrestige(s.prestige).name})` },
+                ...ranks.map((option) => ({ value: option.name, label: option.name })),
+              ]}
+            />
+            <Choice
+              label="Limite de crédito"
+              value={s.credit}
+              onChange={(value) => patchSheet({ credit: value })}
+              options={[
+                { value: "", label: `Da patente (${rank.credit})` },
+                ...creditLevels.map((level) => ({ value: level, label: level })),
+              ]}
+            />
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {categoryLabels.slice(1).map((label, index) => (
+              <Field
+                key={label}
+                label={`Ajuste cat. ${label}`}
+                type="number"
+                value={s.itemLimitBonus[index] ?? 0}
+                onChange={(v) =>
+                  patchSheet({
+                    itemLimitBonus: s.itemLimitBonus.map((value, position) =>
+                      position === index
+                        ? Math.max(-9, Math.min(99, Math.round(Number(v)) || 0))
+                        : value,
+                    ),
+                  })
+                }
+              />
+            ))}
+          </div>
+          <div className="editor-help">
+            <strong>Resistências a dano</strong>
+            <span>
+              Do próprio agente (poderes, rituais, regras da casa). As dos equipamentos em uso são
+              somadas sozinhas.
+            </span>
+          </div>
+          <ResistanceEditor
+            value={s.resistances}
+            onChange={(next) => patchSheet({ resistances: next })}
+            disabled={!editable}
+          />
           <Button onClick={() => setEdit(false)}>
             <Check />
             Concluir
@@ -1921,6 +2264,17 @@ function CharacterSheet({
                 />
               )}
               {(item.kind === "combate" || item.kind === "inventario") && (
+                <Choice
+                  label="Categoria (conta no limite da patente)"
+                  value={String(item.category)}
+                  onChange={(v) => setItem({ ...item, category: Number(v) })}
+                  options={categoryLabels.map((label, value) => ({
+                    value: String(value),
+                    label: `Categoria ${label}${value === 0 ? " — não conta no limite" : ""}`,
+                  }))}
+                />
+              )}
+              {(item.kind === "combate" || item.kind === "inventario") && (
                 <>
                   <AttachmentPicker
                     value={item.attachments}
@@ -1940,36 +2294,169 @@ function CharacterSheet({
                   </label>
                 </>
               )}
-              <div className="grid grid-cols-2 gap-3">
-                <Field
-                  label="Expressão de dano/dados"
-                  value={item.expression}
-                  onChange={(expression) => setItem({ ...item, expression })}
-                />
-                <Field
-                  label="Crítico"
-                  value={item.critical}
-                  onChange={(critical) => setItem({ ...item, critical })}
-                />
-              </div>
-              {item.kind === "combate" && (
+              {item.kind === "combate" ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field
+                      label="Dano (ex.: 1d8+2)"
+                      value={item.expression}
+                      onChange={(expression) => setItem({ ...item, expression })}
+                    />
+                    <Choice
+                      label="Tipo de dano"
+                      value={item.damageType}
+                      onChange={(damageType) => setItem({ ...item, damageType })}
+                      options={[
+                        { value: "", label: "—" },
+                        ...damageTypes.map((value) => ({ value, label: value })),
+                        ...(item.damageType &&
+                        !(damageTypes as readonly string[]).includes(item.damageType)
+                          ? [{ value: item.damageType, label: item.damageType }]
+                          : []),
+                      ]}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Field
+                      label="Margem de ameaça"
+                      type="number"
+                      value={item.threat}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          threat: Math.max(2, Math.min(20, Math.round(Number(v)) || 20)),
+                        })
+                      }
+                    />
+                    <Field
+                      label="Multiplicador"
+                      type="number"
+                      value={item.multiplier}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          multiplier: Math.max(2, Math.min(10, Math.round(Number(v)) || 2)),
+                        })
+                      }
+                    />
+                    <Choice
+                      label="Alcance"
+                      value={item.range}
+                      onChange={(range) => setItem({ ...item, range })}
+                      options={[
+                        { value: "", label: "—" },
+                        ...rangeOptions.map((value) => ({ value, label: value })),
+                        ...(item.range && !(rangeOptions as readonly string[]).includes(item.range)
+                          ? [{ value: item.range, label: item.range }]
+                          : []),
+                      ]}
+                    />
+                  </div>
+                  <p className="editor-note">
+                    Crítico {criticalText(item)}: um resultado natural de {item.threat}
+                    {item.threat < 20 ? " ou mais" : ""} no d20 é crítico, e os dados de dano são
+                    multiplicados por {item.multiplier}.
+                  </p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Choice
+                      label="Atributo do ataque"
+                      value={item.testAttribute}
+                      onChange={(v) => {
+                        const a = attributes.find((a) => a === v);
+                        if (a) setItem({ ...item, testAttribute: a });
+                      }}
+                      options={attributes.map((a) => ({ value: a, label: attributeNames[a] }))}
+                    />
+                    <Choice
+                      label="Perícia do ataque"
+                      value={item.attackSkill}
+                      onChange={(attackSkill) => setItem({ ...item, attackSkill })}
+                      options={[
+                        { value: "auto", label: "Automática (Luta/Pontaria)" },
+                        { value: "", label: "Nenhuma" },
+                        ...s.skills.map((skill) => ({ value: skill.name, label: skill.name })),
+                      ]}
+                    />
+                    <Field
+                      label="Bônus da arma"
+                      type="number"
+                      value={item.testBonus}
+                      onChange={(v) =>
+                        setItem({ ...item, testBonus: Math.max(-99, Math.min(99, Number(v))) })
+                      }
+                    />
+                  </div>
+                </>
+              ) : item.kind === "rituais" ? (
+                <>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Choice
+                      label="Círculo"
+                      value={String(item.circle)}
+                      onChange={(v) => setItem({ ...item, circle: Number(v) })}
+                      options={[1, 2, 3, 4].map((value) => ({
+                        value: String(value),
+                        label: `${value}º círculo`,
+                      }))}
+                    />
+                    <Choice
+                      label="Elemento"
+                      value={item.element}
+                      onChange={(element) => setItem({ ...item, element })}
+                      options={[
+                        { value: "", label: "—" },
+                        ...ritualElements.map((value) => ({ value, label: value })),
+                        ...(item.element &&
+                        !(ritualElements as readonly string[]).includes(item.element)
+                          ? [{ value: item.element, label: item.element }]
+                          : []),
+                      ]}
+                    />
+                    <Field
+                      label="Dano/efeito (dados)"
+                      value={item.expression}
+                      onChange={(expression) => setItem({ ...item, expression })}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field
+                      label="Execução"
+                      value={item.execution}
+                      onChange={(execution) => setItem({ ...item, execution })}
+                    />
+                    <Field
+                      label="Alcance"
+                      value={item.range}
+                      onChange={(range) => setItem({ ...item, range })}
+                    />
+                    <Field
+                      label="Alvo / área"
+                      value={item.target}
+                      onChange={(target) => setItem({ ...item, target })}
+                    />
+                    <Field
+                      label="Duração"
+                      value={item.duration}
+                      onChange={(duration) => setItem({ ...item, duration })}
+                    />
+                  </div>
+                  <Field
+                    label="Resistência (ex.: Vontade anula)"
+                    value={item.resistance}
+                    onChange={(resistance) => setItem({ ...item, resistance })}
+                  />
+                </>
+              ) : (
                 <div className="grid grid-cols-2 gap-3">
-                  <Choice
-                    label="Atributo do ataque"
-                    value={item.testAttribute}
-                    onChange={(v) => {
-                      const a = attributes.find((a) => a === v);
-                      if (a) setItem({ ...item, testAttribute: a });
-                    }}
-                    options={attributes.map((a) => ({ value: a, label: attributeNames[a] }))}
+                  <Field
+                    label="Expressão de dados"
+                    value={item.expression}
+                    onChange={(expression) => setItem({ ...item, expression })}
                   />
                   <Field
-                    label="Bônus do teste"
-                    type="number"
-                    value={item.testBonus}
-                    onChange={(v) =>
-                      setItem({ ...item, testBonus: Math.max(-99, Math.min(99, Number(v))) })
-                    }
+                    label="Crítico"
+                    value={item.critical}
+                    onChange={(critical) => setItem({ ...item, critical })}
                   />
                 </div>
               )}
@@ -1985,6 +2472,15 @@ function CharacterSheet({
                     })
                   }
                 />
+              )}
+              {isEquipment(item) && (
+                <details className="editor-details" open={Object.keys(item.resistances).length > 0}>
+                  <summary>Resistências a dano enquanto equipado</summary>
+                  <ResistanceEditor
+                    value={item.resistances}
+                    onChange={(resistances) => setItem({ ...item, resistances })}
+                  />
+                </details>
               )}
               {isUsableItem(item) && (
                 <div className="item-cost-editor">
@@ -2028,6 +2524,51 @@ function CharacterSheet({
                           lifeCost: Math.max(0, Math.min(999, Math.round(Number(v)))),
                         })
                       }
+                    />
+                  </div>
+                </div>
+              )}
+              {item.kind === "rituais" && (
+                <div className="item-cost-editor">
+                  <div className="editor-help">
+                    <strong>Versões Discente e Verdadeira</strong>
+                    <span>
+                      PE a mais que cada versão custa. Deixe zero quando o ritual não tiver a
+                      versão.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[110px_1fr] gap-3">
+                    <Field
+                      label="Discente (+PE)"
+                      type="number"
+                      value={item.discentCost}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          discentCost: Math.max(0, Math.min(99, Math.round(Number(v)) || 0)),
+                        })
+                      }
+                    />
+                    <Field
+                      label="O que muda na Discente"
+                      value={item.discentText}
+                      onChange={(discentText) => setItem({ ...item, discentText })}
+                    />
+                    <Field
+                      label="Verdadeiro (+PE)"
+                      type="number"
+                      value={item.trueCost}
+                      onChange={(v) =>
+                        setItem({
+                          ...item,
+                          trueCost: Math.max(0, Math.min(99, Math.round(Number(v)) || 0)),
+                        })
+                      }
+                    />
+                    <Field
+                      label="O que muda na Verdadeira"
+                      value={item.trueText}
+                      onChange={(trueText) => setItem({ ...item, trueText })}
                     />
                   </div>
                 </div>

@@ -10,6 +10,7 @@ import {
   trainingLabel,
   isDefaultSkill,
   type Sheet,
+  blankItem,
 } from "@/lib/game";
 function combatente(): Sheet {
   return applyAutomaticRules({ ...newSheet(), className: "Combatente", autoResources: true });
@@ -77,28 +78,13 @@ describe("Regras do livro", () => {
   });
   it("soma espaços de armas e inventário, ignorando poderes e rituais", () => {
     const sheet = newSheet();
-    const item = (kind: Sheet["items"][number]["kind"], weight: number, quantity: number) => ({
-      id: `${kind}-${weight}-${quantity}`,
-      name: kind,
-      kind,
-      itemType: "common" as const,
-      equipped: false,
-      expression: "",
-      description: "",
-      critical: "",
-      testAttribute: "AGI" as const,
-      testBonus: 0,
-      defenseBonus: 0,
-      cost: 0,
-      sanityCost: 0,
-      lifeCost: 0,
-      quantity,
-      weight,
-      image: "",
-      attachments: [],
-      secret: false,
-      newFrom: "",
-    });
+    const item = (kind: Sheet["items"][number]["kind"], weight: number, quantity: number) =>
+      blankItem(kind, {
+        id: `${kind}-${weight}-${quantity}`,
+        itemType: "common",
+        quantity,
+        weight,
+      });
     expect(
       carriedLoad({
         items: [item("combate", 2, 1), item("inventario", 1, 3), item("rituais", 5, 1)],

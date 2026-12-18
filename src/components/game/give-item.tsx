@@ -9,7 +9,13 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { supabase } from "@/integrations/supabase/client";
 import { giveItem } from "@/lib/game.functions";
 import { validateExpression } from "@/lib/dice";
-import type { Attachment, Character, Item } from "@/lib/game";
+import {
+  blankItem,
+  categoryLabels,
+  damageTypes,
+  type Attachment,
+  type Character,
+} from "@/lib/game";
 import { AttachmentPicker } from "./attachments";
 import { Choice, Field } from "./fields";
 import { useSession } from "./session";
@@ -42,7 +48,10 @@ export function GiveItemDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [expression, setExpression] = useState("");
-  const [critical, setCritical] = useState("");
+  const [threat, setThreat] = useState(20);
+  const [multiplier, setMultiplier] = useState(2);
+  const [damageType, setDamageType] = useState("");
+  const [category, setCategory] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [weight, setWeight] = useState(0);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -54,7 +63,10 @@ export function GiveItemDialog({
     setName("");
     setDescription("");
     setExpression("");
-    setCritical("");
+    setThreat(20);
+    setMultiplier(2);
+    setDamageType("");
+    setCategory(0);
     setQuantity(1);
     setWeight(0);
     setAttachments([]);
@@ -76,28 +88,20 @@ export function GiveItemDialog({
       toast.error(e instanceof Error ? e.message : "Expressão inválida.");
       return;
     }
-    const item: Item = {
-      id: crypto.randomUUID(),
+    const item = blankItem(choice.kind, {
       name: name.trim(),
-      kind: choice.kind,
       itemType: choice.itemType,
-      equipped: false,
       expression,
       description,
-      critical,
-      testAttribute: "AGI",
-      testBonus: 0,
-      defenseBonus: 0,
-      cost: 0,
-      sanityCost: 0,
-      lifeCost: 0,
+      threat,
+      multiplier,
+      damageType,
+      category,
       quantity: type === "weapon" ? 1 : quantity,
       weight,
-      image: "",
       attachments,
       secret,
-      newFrom: "",
-    };
+    });
     setBusy(true);
     try {
       const result = await give({ data: { campaign_id: campaignId, targets, item } });
@@ -149,11 +153,46 @@ export function GiveItemDialog({
           />
         </label>
         {type === "weapon" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Dano (ex.: 1d8)" value={expression} onChange={setExpression} />
-            <Field label="Crítico" value={critical} onChange={setCritical} />
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Dano (ex.: 1d8)" value={expression} onChange={setExpression} />
+              <Choice
+                label="Tipo de dano"
+                value={damageType}
+                onChange={setDamageType}
+                options={[
+                  { value: "", label: "—" },
+                  ...damageTypes.map((value) => ({ value, label: value })),
+                ]}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="Margem de ameaça (crítico a partir de)"
+                type="number"
+                value={threat}
+                onChange={(v) => setThreat(Math.max(2, Math.min(20, Math.round(Number(v)) || 20)))}
+              />
+              <Field
+                label="Multiplicador do crítico"
+                type="number"
+                value={multiplier}
+                onChange={(v) =>
+                  setMultiplier(Math.max(2, Math.min(10, Math.round(Number(v)) || 2)))
+                }
+              />
+            </div>
+          </>
         )}
+        <Choice
+          label="Categoria"
+          value={String(category)}
+          onChange={(v) => setCategory(Number(v))}
+          options={categoryLabels.map((label, value) => ({
+            value: String(value),
+            label: `Categoria ${label}`,
+          }))}
+        />
         <div className="grid grid-cols-2 gap-3">
           {type !== "weapon" && (
             <Field
