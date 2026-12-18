@@ -22,7 +22,7 @@ import {
   type CreatureData,
   type RollBonus,
 } from "@/lib/game";
-import { Choice, Field } from "./fields";
+import { Choice, Field, NumberInput } from "./fields";
 import { ResistanceChips, ResistanceEditor } from "./sheet-parts";
 
 export type CreatureRoll = (
@@ -523,16 +523,15 @@ export function CreatureLibraryDialog({
                     </div>
                     {onAdd && (
                       <span className="library-add">
-                        <Input
-                          type="number"
+                        <NumberInput
                           min={1}
                           max={20}
                           aria-label={`Quantidade de ${creature.name}`}
                           value={counts[creature.id] ?? 1}
-                          onChange={(e) =>
+                          onValueChange={(text) =>
                             setCounts({
                               ...counts,
-                              [creature.id]: clampInt(e.target.value, 1, 20, 1),
+                              [creature.id]: clampInt(text, 1, 20, 1),
                             })
                           }
                         />

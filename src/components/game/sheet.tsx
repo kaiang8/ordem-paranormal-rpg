@@ -146,7 +146,7 @@ import {
 import { CriticalState, InventoryStatus, ResistanceChips, ResistanceEditor } from "./sheet-parts";
 import { validateExpression, rollDice } from "@/lib/dice";
 import { supabase } from "@/integrations/supabase/client";
-import { Field, Choice } from "./fields";
+import { Field, Choice, NumberInput } from "./fields";
 import { useSession } from "./session";
 import { useGameRealtime } from "./realtime";
 export function CharacterPage({ id }: { id: string }) {
@@ -1187,14 +1187,13 @@ function CharacterSheet({
                       {step === -5 ? "−5" : "−1"}
                     </Button>
                   ))}
-                  <Input
+                  <NumberInput
                     aria-label={label}
-                    type="number"
                     min={0}
                     max={s.resources[key].max}
                     value={s.resources[key].current}
                     disabled={!resourceEditable}
-                    onChange={(e) => resource(key, Number(e.target.value))}
+                    onValueChange={(text) => resource(key, Number(text))}
                   />
                   {[1, 5].map((step) => (
                     <Button
@@ -1378,18 +1377,17 @@ function CharacterSheet({
                       <option value={skill.training}>+{skill.training}</option>
                     )}
                   </select>
-                  <Input
+                  <NumberInput
                     aria-label={`Bônus ${skill.name}`}
-                    type="number"
                     min={-99}
                     max={99}
                     value={skill.bonus}
                     disabled={!editable}
-                    onChange={(e) =>
+                    onValueChange={(text) =>
                       patchSheet({
                         skills: s.skills.map((x) =>
                           x.name === skill.name
-                            ? { ...x, bonus: Math.max(-99, Math.min(99, Number(e.target.value))) }
+                            ? { ...x, bonus: Math.max(-99, Math.min(99, Number(text))) }
                             : x,
                         ),
                       })
@@ -1437,9 +1435,7 @@ function CharacterSheet({
               </Button>
             )}
           </div>
-          {(tab === "combate" || tab === "inventario") && (
-            <InventoryStatus sheet={s} load={load} capacity={capacity} />
-          )}
+          {tab === "inventario" && <InventoryStatus sheet={s} load={load} capacity={capacity} />}
           {tab === "rituais" && (
             <p
               className="ritual-dc"
@@ -2165,18 +2161,17 @@ function CharacterSheet({
                   >
                     <Minus />
                   </Button>
-                  <Input
+                  <NumberInput
                     aria-label={`Bônus temporário de ${attributeNames[key]}`}
-                    type="number"
                     min={-10}
                     max={10}
                     disabled={!editable}
                     value={s.temporaryAttributes[key]}
-                    onChange={(event) =>
+                    onValueChange={(text) =>
                       patchSheet({
                         temporaryAttributes: {
                           ...s.temporaryAttributes,
-                          [key]: Math.max(-10, Math.min(10, Number(event.target.value))),
+                          [key]: Math.max(-10, Math.min(10, Number(text))),
                         },
                       })
                     }

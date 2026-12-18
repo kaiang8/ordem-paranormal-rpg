@@ -1,3 +1,4 @@
+import { useState, type ComponentProps } from "react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -6,6 +7,45 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+/**
+ * Campo numérico que deixa apagar e digitar à vontade: enquanto você edita, o texto fica como
+ * está (pode ficar vazio); só números válidos são enviados, e ao sair do campo vazio vale 0.
+ * Ao entrar no campo, o valor fica selecionado para ser substituído direto.
+ */
+export function NumberInput({
+  value,
+  onValueChange,
+  onFocus,
+  onBlur,
+  ...props
+}: Omit<ComponentProps<typeof Input>, "value" | "onChange" | "type"> & {
+  value: number | string;
+  onValueChange: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      {...props}
+      type="number"
+      inputMode="numeric"
+      value={draft ?? String(value)}
+      onFocus={(event) => {
+        event.target.select();
+        onFocus?.(event);
+      }}
+      onChange={(event) => {
+        const text = event.target.value;
+        setDraft(text);
+        if (text.trim() !== "" && !Number.isNaN(Number(text))) onValueChange(text);
+      }}
+      onBlur={(event) => {
+        if (draft !== null && draft.trim() === "") onValueChange("0");
+        setDraft(null);
+        onBlur?.(event);
+      }}
+    />
+  );
+}
 export function Field({
   label,
   value,
@@ -22,13 +62,22 @@ export function Field({
   return (
     <label className="field-label">
       {label}
-      <Input
-        aria-label={label}
-        value={value}
-        type={type}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {type === "number" ? (
+        <NumberInput
+          aria-label={label}
+          value={value}
+          disabled={disabled}
+          onValueChange={onChange}
+        />
+      ) : (
+        <Input
+          aria-label={label}
+          value={value}
+          type={type}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
     </label>
   );
 }

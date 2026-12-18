@@ -1,6 +1,6 @@
 import { Backpack, Skull, BrainCircuit } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "./fields";
 import {
   categoryLabels,
   creditLimit,
@@ -174,17 +174,13 @@ export function ResistanceEditor({
       {damageTypes.map((type) => (
         <label key={type}>
           <span>{type}</span>
-          <Input
-            type="number"
+          <NumberInput
             min={0}
             max={999}
             disabled={disabled}
             value={value[type] ?? 0}
-            onChange={(event) => {
-              const amount = Math.max(
-                0,
-                Math.min(999, Math.round(Number(event.target.value)) || 0),
-              );
+            onValueChange={(text) => {
+              const amount = Math.max(0, Math.min(999, Math.round(Number(text)) || 0));
               const next = { ...value };
               if (amount > 0) next[type] = amount;
               else delete next[type];
