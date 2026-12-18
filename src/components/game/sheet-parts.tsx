@@ -1,6 +1,8 @@
 import { Backpack, Skull, BrainCircuit } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "./fields";
+import { EclipseMark } from "./eclipse-mark";
+import { isCutout } from "@/lib/images";
 import {
   categoryLabels,
   creditLimit,
@@ -9,6 +11,7 @@ import {
   damageTypes,
   itemLimits,
   itemsPerCategory,
+  type Character,
   type Sheet,
 } from "@/lib/game";
 
@@ -190,5 +193,17 @@ export function ResistanceEditor({
         </label>
       ))}
     </div>
+  );
+}
+
+/** Miniatura do retrato do agente (ou o símbolo do Eclipse quando não tem). */
+export function AgentThumb({ character, url }: { character: Character; url: string }) {
+  return (
+    <span
+      className={`agent-thumb ${url && isCutout(character.sheet.portrait) ? "cutout" : ""}`}
+      aria-hidden="true"
+    >
+      {url ? <img src={url} alt="" /> : <EclipseMark size={30} strokeWidth={1} />}
+    </span>
   );
 }

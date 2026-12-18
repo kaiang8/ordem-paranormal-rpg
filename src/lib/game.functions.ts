@@ -1056,12 +1056,20 @@ export const saveCreature = createServerFn({ method: "POST" })
       .object({
         id: z.uuid().optional(),
         name: z.string().trim().min(1).max(120),
+        image: z.string().max(300).default(""),
         data: creatureDataSchema,
       })
       .parse(input),
   )
   .handler(async ({ context, data }) => {
-    const body = { name: data.name, data: JSON.parse(JSON.stringify(data.data)) };
+    // A imagem precisa estar na pasta de quem salva, para ninguém apontar arquivos alheios.
+    if (data.image && !data.image.startsWith(`${context.userId}/`))
+      throw new Error("Imagem inválida.");
+    const body = {
+      name: data.name,
+      image: data.image,
+      data: JSON.parse(JSON.stringify(data.data)),
+    };
     const query = data.id
       ? context.supabase
           .from("creatures")

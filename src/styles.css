@@ -4345,3 +4345,94 @@ h1,
 .combat-life progress::-moz-progress-bar {
   background: var(--life);
 }
+
+/* ---------- Miniaturas: agentes, criaturas e itens ---------- */
+.agent-thumb,
+.creature-thumb {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--card) 80%, var(--background));
+  color: var(--muted-foreground);
+}
+.agent-thumb {
+  width: 46px;
+  height: 46px;
+}
+.agent-thumb img,
+.creature-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+.agent-thumb.cutout img,
+.creature-thumb.cutout img {
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px oklch(0 0 0 / 0.5));
+}
+.campaign-agent .agent-thumb {
+  width: 84px;
+  height: 84px;
+}
+.campaign-agent {
+  flex-wrap: nowrap;
+}
+.campaign-agent-name {
+  flex: 1;
+  min-width: 0;
+}
+.campaign-agent-name > span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.combat-row .agent-thumb,
+.combat-row .creature-thumb {
+  width: 40px;
+  height: 40px;
+}
+.library-row .creature-thumb {
+  margin-right: 4px;
+}
+.item-expanded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.item-expanded.with-photo {
+  grid-template-columns: minmax(0, 1fr) 160px;
+}
+.item-expanded .ritual-details {
+  margin: 10px 18px 0;
+}
+.item-photo-large {
+  width: 160px;
+  max-height: 200px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  margin: 10px 14px 14px 0;
+}
+.item-photo-large.cutout {
+  object-fit: contain;
+  border-color: transparent;
+  filter: drop-shadow(0 6px 12px oklch(0 0 0 / 0.55));
+}
+@media (max-width: 720px) {
+  .campaign-agent {
+    flex-wrap: wrap;
+  }
+  .campaign-agent .agent-thumb {
+    width: 64px;
+    height: 64px;
+  }
+  .item-expanded.with-photo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .item-photo-large {
+    margin-left: 18px;
+  }
+}

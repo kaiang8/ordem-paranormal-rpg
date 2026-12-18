@@ -39,6 +39,13 @@ import { useSession } from "./session";
 import { useGameRealtime } from "./realtime";
 import { RollHistory } from "./sheet";
 import { CombatOrder } from "./combat";
+import { useSignedUrls } from "./signed-urls";
+import { AgentThumb } from "./sheet-parts";
+
+function agentLine(character: Character) {
+  const s = character.sheet;
+  return `${s.player || "Jogador"} · ${s.className}${s.track ? ` (${s.track})` : ""} · NEX ${s.nex}%`;
+}
 export function CampaignsPage() {
   const { data } = useSuspenseQuery(campaignsQuery());
   const { user } = useSession();
@@ -169,6 +176,7 @@ export function CampaignPage({ id }: { id: string }) {
   const { user } = useSession();
   useGameRealtime(id, user?.id ?? null);
   const { campaign, characters, isMaster, teammates } = data;
+  const portraits = useSignedUrls(characters.map((c) => c.sheet.portrait));
   const [action, setAction] = useState<CampaignAction | null>(null);
   const [name, setName] = useState(campaign.name);
   const [description, setDescription] = useState(campaign.description);
@@ -340,11 +348,10 @@ export function CampaignPage({ id }: { id: string }) {
             characters.map((c) => (
               <div key={c.id} className="campaign-agent-row">
                 <Link to="/personagens/$id" params={{ id: c.id }} className="campaign-agent">
-                  <div>
+                  <AgentThumb character={c} url={portraits[c.sheet.portrait] ?? ""} />
+                  <div className="campaign-agent-name">
                     <h3>{c.name}</h3>
-                    <span>
-                      {c.sheet.player || "Jogador"} · {c.sheet.className} · NEX {c.sheet.nex}%
-                    </span>
+                    <span>{agentLine(c)}</span>
                   </div>
                   <div className="campaign-resources">
                     <span className="text-life">
@@ -392,11 +399,10 @@ export function CampaignPage({ id }: { id: string }) {
                     params={{ id: c.id }}
                     className="campaign-agent"
                   >
-                    <div>
+                    <AgentThumb character={c} url={c.shared?.portrait ?? ""} />
+                    <div className="campaign-agent-name">
                       <h3>{c.name}</h3>
-                      <span>
-                        {c.sheet.player || "Jogador"} · {c.sheet.className} · NEX {c.sheet.nex}%
-                      </span>
+                      <span>{agentLine(c)}</span>
                     </div>
                     <div className="campaign-resources">
                       <span className="text-life">

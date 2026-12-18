@@ -1,7 +1,22 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Dices, LoaderCircle, Pencil, Plus, Swords, Trash2 } from "lucide-react";
+import {
+  Dices,
+  ImagePlus,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Skull,
+  Swords,
+  Trash2,
+  X,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { acceptedImageTypes, isCutout, maxSourceImageBytes } from "@/lib/images";
+import { ImageCropDialog, portraitShapes } from "./image-crop";
+import { useSignedUrls } from "./signed-urls";
+import { useSession } from "./session";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -196,12 +211,39 @@ function CreatureEditor({
   initial,
   onDone,
 }: {
-  initial: { id?: string; name: string; data: CreatureData };
+  initial: { id?: string; name: string; image: string; data: CreatureData };
   onDone: () => void;
 }) {
   const save = useServerFn(saveCreature);
   const qc = useQueryClient();
+  const { user } = useSession();
   const [name, setName] = useState(initial.name);
+  const [image, setImage] = useState(initial.image);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const imageUrls = useSignedUrls([image]);
+  function pick(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!acceptedImageTypes.includes(file.type) || file.size > maxSourceImageBytes) {
+      toast.error("Use JPG, PNG ou WebP de até 15 MB.");
+      return;
+    }
+    setCropFile(file);
+  }
+  async function upload({ blob, transparent }: { blob: Blob; transparent: boolean }) {
+    if (!user) return;
+    const path = `${user.id}/creatures/${crypto.randomUUID()}${transparent ? "-alpha" : ""}`;
+    const { error } = await supabase.storage
+      .from("portraits")
+      .upload(path, blob, { contentType: blob.type });
+    if (error) {
+      toast.error("Não foi possível enviar a imagem.");
+      return;
+    }
+    setImage(path);
+    setCropFile(null);
+  }
   const [data, setData] = useState(initial.data);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<CreatureData>) => setData((current) => ({ ...current, ...patch }));
@@ -210,7 +252,9 @@ function CreatureEditor({
   async function submit() {
     setBusy(true);
     try {
-      await save({ data: { ...(initial.id ? { id: initial.id } : {}), name: name.trim(), data } });
+      await save({
+        data: { ...(initial.id ? { id: initial.id } : {}), name: name.trim(), image, data },
+      });
       await qc.invalidateQueries({ queryKey: ["creatures"] });
       toast.success("Criatura salva.");
       onDone();
@@ -222,6 +266,29 @@ function CreatureEditor({
   }
   return (
     <>
+      <div className="item-photo-field">
+        <CreatureThumb path={image} url={imageUrls[image] ?? ""} size={72} />
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <label>
+              <ImagePlus /> {image ? "Trocar imagem" : "Adicionar imagem"}
+              <input type="file" accept={acceptedImageTypes.join(",")} hidden onChange={pick} />
+            </label>
+          </Button>
+          {image && (
+            <Button variant="ghost" size="sm" onClick={() => setImage("")}>
+              <X /> Tirar imagem
+            </Button>
+          )}
+        </div>
+      </div>
+      <ImageCropDialog
+        file={cropFile}
+        title="Enquadrar imagem da criatura"
+        shapes={portraitShapes}
+        onCancel={() => setCropFile(null)}
+        onConfirm={upload}
+      />
       <div className="grid grid-cols-[1fr_90px] gap-3">
         <Field label="Nome" value={name} onChange={setName} />
         <Field
@@ -447,9 +514,13 @@ export function CreatureLibraryDialog({
   const remove = useServerFn(deleteCreature);
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<{ id?: string; name: string; data: CreatureData } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<{
+    id?: string;
+    name: string;
+    image: string;
+    data: CreatureData;
+  } | null>(null);
+  const thumbs = useSignedUrls(open ? creatures.map((c) => c.image) : []);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [adding, setAdding] = useState<string | null>(null);
   const filtered = creatures.filter((c) =>
@@ -492,7 +563,11 @@ export function CreatureLibraryDialog({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <Button onClick={() => setEditing({ name: "", data: creatureDataSchema.parse({}) })}>
+              <Button
+                onClick={() =>
+                  setEditing({ name: "", image: "", data: creatureDataSchema.parse({}) })
+                }
+              >
                 <Plus /> Nova
               </Button>
             </div>
@@ -508,6 +583,7 @@ export function CreatureLibraryDialog({
               ) : (
                 filtered.map((creature) => (
                   <div className="library-row" key={creature.id}>
+                    <CreatureThumb path={creature.image} url={thumbs[creature.image] ?? ""} />
                     <div>
                       <strong>{creature.name}</strong>
                       <span>
@@ -561,7 +637,12 @@ export function CreatureLibraryDialog({
                       size="icon"
                       aria-label={`Editar ${creature.name}`}
                       onClick={() =>
-                        setEditing({ id: creature.id, name: creature.name, data: creature.data })
+                        setEditing({
+                          id: creature.id,
+                          name: creature.name,
+                          image: creature.image,
+                          data: creature.data,
+                        })
                       }
                     >
                       <Pencil size={14} />
@@ -583,5 +664,26 @@ export function CreatureLibraryDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Miniatura da criatura (ou uma caveira quando não tem imagem). */
+export function CreatureThumb({
+  path,
+  url,
+  size = 44,
+}: {
+  path: string;
+  url: string;
+  size?: number;
+}) {
+  return (
+    <span
+      className={`creature-thumb ${url && isCutout(path) ? "cutout" : ""}`}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      {url ? <img src={url} alt="" /> : <Skull size={Math.round(size * 0.45)} />}
+    </span>
   );
 }

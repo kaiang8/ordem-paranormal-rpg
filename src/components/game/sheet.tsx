@@ -1720,46 +1720,65 @@ function CharacterSheet({
                             </button>
                           </p>
                         ))}
-                    {expanded === i.id && i.kind === "rituais" && (
-                      <dl className="ritual-details">
-                        {(
-                          [
-                            ["Execução", i.execution],
-                            ["Alcance", i.range],
-                            ["Alvo", i.target],
-                            ["Duração", i.duration],
-                            ["Resistência", i.resistance],
-                          ] as const
-                        )
-                          .filter(([, value]) => value)
-                          .map(([term, value]) => (
-                            <div key={term}>
-                              <dt>{term}</dt>
-                              <dd>{value}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                    )}
                     {expanded === i.id && (
-                      <p className="item-description">
-                        {i.description || "Sem informações adicionais."}
-                      </p>
-                    )}
-                    {expanded === i.id && i.kind === "rituais" && (
-                      <>
-                        {i.discentCost > 0 && (
-                          <p className="item-description ritual-version">
-                            <strong>Discente (+{i.discentCost} PE).</strong>{" "}
-                            {i.discentText || "Sem descrição."}
+                      <div
+                        className={`item-expanded ${i.image && itemImages[i.image] ? "with-photo" : ""}`}
+                      >
+                        <div>
+                          <dl className="ritual-details">
+                            {(i.kind === "rituais"
+                              ? [
+                                  ["Execução", i.execution],
+                                  ["Alcance", i.range],
+                                  ["Alvo", i.target],
+                                  ["Duração", i.duration],
+                                  ["Resistência", i.resistance],
+                                ]
+                              : i.kind === "combate" || i.kind === "inventario"
+                                ? [
+                                    ["Categoria", categoryLabels[i.category]],
+                                    ["Alcance", i.range],
+                                    ["Tipo", i.damageType],
+                                    [
+                                      "Crítico",
+                                      i.kind === "combate" && i.expression ? criticalText(i) : "",
+                                    ],
+                                    ["Espaços", i.weight ? String(i.weight) : ""],
+                                  ]
+                                : []
+                            )
+                              .filter(([, value]) => value)
+                              .map(([term, value]) => (
+                                <div key={term}>
+                                  <dt>{term}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))}
+                          </dl>
+                          <p className="item-description">
+                            {i.description || "Sem informações adicionais."}
                           </p>
+                          {i.kind === "rituais" && i.discentCost > 0 && (
+                            <p className="item-description ritual-version">
+                              <strong>Discente (+{i.discentCost} PE).</strong>{" "}
+                              {i.discentText || "Sem descrição."}
+                            </p>
+                          )}
+                          {i.kind === "rituais" && i.trueCost > 0 && (
+                            <p className="item-description ritual-version">
+                              <strong>Verdadeiro (+{i.trueCost} PE).</strong>{" "}
+                              {i.trueText || "Sem descrição."}
+                            </p>
+                          )}
+                        </div>
+                        {i.image && itemImages[i.image] && (
+                          <img
+                            src={itemImages[i.image]}
+                            alt={`Foto de ${i.name}`}
+                            className={`item-photo-large ${isCutout(i.image) ? "cutout" : ""}`}
+                          />
                         )}
-                        {i.trueCost > 0 && (
-                          <p className="item-description ritual-version">
-                            <strong>Verdadeiro (+{i.trueCost} PE).</strong>{" "}
-                            {i.trueText || "Sem descrição."}
-                          </p>
-                        )}
-                      </>
+                      </div>
                     )}
                   </article>
                 ))}

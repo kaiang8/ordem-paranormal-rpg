@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { updateCombat, type CombatAction } from "@/lib/game.functions";
-import { appliedConditionsQuery, combatQuery } from "@/lib/game.queries";
+import { appliedConditionsQuery, combatQuery, creaturesQuery } from "@/lib/game.queries";
 import { rollDice } from "@/lib/dice";
 import {
   attributeExpression,
@@ -40,7 +40,9 @@ import {
   useRemoveCondition,
   type ConditionTarget,
 } from "./conditions";
-import { CreatureLibraryDialog, CreatureStatBlock } from "./creatures";
+import { CreatureLibraryDialog, CreatureStatBlock, CreatureThumb } from "./creatures";
+import { AgentThumb } from "./sheet-parts";
+import { useSignedUrls } from "./signed-urls";
 import { useDiceRoll } from "./dice-overlay";
 import { useSession } from "./session";
 
@@ -116,6 +118,13 @@ export function CombatPanel({
   const combat = data?.combat ?? null;
   const combatants = data?.combatants ?? [];
   useCombatRealtime(campaignId, combat?.id ?? null);
+  const { data: creatures = [] } = useQuery({ ...creaturesQuery(), enabled: !!combat });
+  const creatureImage = (creatureId: string | null) =>
+    creatures.find((c) => c.id === creatureId)?.image ?? "";
+  const thumbs = useSignedUrls([
+    ...characters.map((c) => c.sheet.portrait),
+    ...combatants.map((entry) => creatureImage(entry.creature_id)),
+  ]);
   async function run(action: CombatAction, quiet = false) {
     setBusy(true);
     try {
@@ -324,6 +333,17 @@ export function CombatPanel({
                           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                         }}
                       />
+                      {character ? (
+                        <AgentThumb
+                          character={character}
+                          url={thumbs[character.sheet.portrait] ?? ""}
+                        />
+                      ) : (
+                        <CreatureThumb
+                          path={creatureImage(entry.creature_id)}
+                          url={thumbs[creatureImage(entry.creature_id)] ?? ""}
+                        />
+                      )}
                       <div className="combat-name">
                         <strong>{entry.name}</strong>
                         <span>
@@ -462,6 +482,9 @@ export function CombatOrder({
     enabled: !!data?.combat,
   });
   const combat = data?.combat;
+  const own = useSignedUrls(
+    characters.filter((c) => c.owner_id === user?.id).map((c) => c.sheet.portrait),
+  );
   if (!combat) return null;
   const combatants = data?.combatants ?? [];
   return (
@@ -484,6 +507,17 @@ export function CombatOrder({
             >
               <div className="combat-row-main">
                 <span className="combat-initiative-value">{entry.initiative}</span>
+                {(() => {
+                  const agent = characters.find((c) => c.id === entry.character_id);
+                  return agent ? (
+                    <AgentThumb
+                      character={agent}
+                      url={agent.shared?.portrait || own[agent.sheet.portrait] || ""}
+                    />
+                  ) : (
+                    <CreatureThumb path="" url="" />
+                  );
+                })()}
                 <div className="combat-name">
                   <strong>{entry.name}</strong>
                   <span>
