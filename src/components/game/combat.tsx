@@ -91,7 +91,10 @@ function agentInitiative(character: Character, applied: AppliedCondition[]) {
   const mods = conditionModifiers(applied);
   const skill = s.skills.find((entry) => entry.name === "Iniciativa");
   const bonus = (skill ? skill.training + skill.bonus : 0) + conditionTestBonus(mods, "Iniciativa");
-  return attributeExpression(effectiveAttribute(s, "AGI") + conditionDice(mods, "AGI"), bonus);
+  return attributeExpression(
+    effectiveAttribute(s, "AGI") + conditionDice(mods, "AGI", "Iniciativa"),
+    bonus,
+  );
 }
 
 /** Painel de combate do mestre: ordem de iniciativa, rodadas, PV das criaturas e condições. */
@@ -162,7 +165,7 @@ export function CombatPanel({
       const mods = conditionModifiers(conditionsOf(entry));
       const expression = data
         ? attributeExpression(
-            data.attributes.AGI + conditionDice(mods, "AGI"),
+            data.attributes.AGI + conditionDice(mods, "AGI", "Iniciativa"),
             data.initiative + conditionTestBonus(mods, "Iniciativa"),
           )
         : "1d20";

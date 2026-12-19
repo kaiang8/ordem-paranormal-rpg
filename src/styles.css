@@ -3811,7 +3811,7 @@ h1,
 /* Reações e resistências no painel de atributos */
 .reaction-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   margin: -18px 0 14px;
   font-size: 10px;
   color: var(--muted-foreground);
@@ -4435,4 +4435,60 @@ h1,
   .item-photo-large {
     margin-left: 18px;
   }
+}
+
+/* ---------- Catálogo do livro ---------- */
+.book-list {
+  max-height: 56svh;
+}
+.book-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.book-row {
+  align-items: flex-start;
+}
+.book-row.muted {
+  opacity: 0.5;
+}
+.book-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+.book-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.5;
+}
+.book-desc.open {
+  display: block;
+}
+.book-owned {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--primary);
+}
+.content-heading-actions {
+  display: flex;
+  gap: 6px;
 }

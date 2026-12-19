@@ -80,6 +80,10 @@ const itemFields = z.object({
   attackSkill: z.string().max(60).default("auto"),
   /** Resistências a dano que o equipamento dá enquanto estiver em uso. */
   resistances: resistanceBlock,
+  /** Penalidade de carga enquanto vestido (proteção pesada: 5). */
+  loadPenalty: integer.min(0).max(20).default(0),
+  /** Soma Força no dano: "auto" = só armas corpo a corpo. */
+  strengthDamage: z.enum(["auto", "sim", "nao"]).default("auto"),
   // Rituais
   circle: integer.min(1).max(4).default(1),
   element: z.string().max(40).default(""),
@@ -626,21 +630,54 @@ export function versionCosts(item: Item, version: RitualVersion): ResourceCosts 
   return { ...base, effort: base.effort + extra };
 }
 // ---------- Perícias ----------
-/** Marcadores do livro: + só pode ser usada treinada; * sofre penalidade de carga. */
-export const skillTraits: Record<string, { trainedOnly?: true; load?: true }> = {
+/** Marcadores do livro (Tabela 2.1): só treinada, penalidade de carga e exige kit. */
+export const skillTraits: Record<string, { trainedOnly?: true; load?: true; kit?: true }> = {
   Acrobacia: { load: true },
   Adestramento: { trainedOnly: true },
   Artes: { trainedOnly: true },
   Ciências: { trainedOnly: true },
-  Crime: { trainedOnly: true, load: true },
+  Crime: { trainedOnly: true, load: true, kit: true },
+  Enganação: { kit: true },
   Furtividade: { load: true },
+  Medicina: { kit: true },
   Ocultismo: { trainedOnly: true },
   Pilotagem: { trainedOnly: true },
   Profissão: { trainedOnly: true },
   Religião: { trainedOnly: true },
   Tática: { trainedOnly: true },
-  Tecnologia: { trainedOnly: true },
+  Tecnologia: { trainedOnly: true, kit: true },
 };
+/**
+ * Penalidade de carga total: proteções que a impõem (pesada: –5) mais –5 se sobrecarregado.
+ * Sobrecarregado também dá –5 na Defesa e –3m no deslocamento.
+ */
+export function loadPenalty(sheet: Sheet) {
+  const overloaded = carriedLoad(sheet) > carryCapacity(sheet);
+  const armor = sheet.items
+    .filter((item) => isEquipment(item) && item.equipped)
+    .reduce((sum, item) => sum + item.loadPenalty, 0);
+  return {
+    overloaded,
+    skills: armor + (overloaded ? 5 : 0),
+    defense: overloaded ? 5 : 0,
+    movement: overloaded ? 3 : 0,
+  };
+}
+/** Soma a Força no dano? Corpo a corpo e arremesso sim; disparo e fogo não. */
+export function addsStrength(
+  item: Pick<Item, "strengthDamage" | "attackSkill" | "testAttribute" | "range">,
+) {
+  if (item.strengthDamage === "sim") return true;
+  if (item.strengthDamage === "nao") return false;
+  return item.range === "Corpo a corpo" || attackSkillName(item) === "Luta";
+}
+/** Expressão de dano da arma (com Força quando cabe; no crítico só os dados multiplicam). */
+export function weaponDamage(sheet: Sheet, item: Item, critical = false) {
+  const base = critical ? criticalDamage(item.expression, item.multiplier) : item.expression;
+  const strength = addsStrength(item) ? effectiveAttribute(sheet, "FOR") : 0;
+  return strength ? `${base}${strength > 0 ? "+" : ""}${strength}` : base;
+}
+
 /** Item em branco já com todos os campos (usa os padrões do esquema). */
 export function blankItem(kind: Item["kind"], patch: Partial<Item> = {}): Item {
   return itemSchema.parse({
@@ -904,7 +941,8 @@ export type AppliedCondition = {
   created_at: string;
 };
 export type ConditionModifiers = {
-  dice: Partial<Record<Attribute | "todos", number>>;
+  /** ±d20 por alvo: atributo, "todos", "ataque" ou nome de perícia. */
+  dice: Record<string, number>;
   tests: number;
   skills: Record<string, number>;
   defense: number;
@@ -917,9 +955,7 @@ export function conditionModifiers(
   for (const entry of applied)
     for (const effect of entry.snapshot.effects ?? []) {
       if (effect.type === "dados") {
-        const key = (attributes as readonly string[]).includes(effect.target)
-          ? (effect.target as Attribute)
-          : "todos";
+        const key = effect.target || "todos";
         mods.dice[key] = (mods.dice[key] ?? 0) + effect.value;
       } else if (effect.type === "testes") mods.tests += effect.value;
       else if (effect.type === "pericia" && effect.target)
@@ -929,9 +965,19 @@ export function conditionModifiers(
     }
   return mods;
 }
-/** Dados de d20 do atributo depois das condições. */
-export function conditionDice(mods: ConditionModifiers, attribute: Attribute) {
-  return (mods.dice[attribute] ?? 0) + (mods.dice.todos ?? 0);
+/** ±d20 que as condições dão num teste (atributo, perícia e se é ataque). */
+export function conditionDice(
+  mods: ConditionModifiers,
+  attribute: Attribute,
+  skill?: string | null,
+  attack = false,
+) {
+  return (
+    (mods.dice[attribute] ?? 0) +
+    (mods.dice["todos"] ?? 0) +
+    (skill ? (mods.dice[skill] ?? 0) : 0) +
+    (attack ? (mods.dice["ataque"] ?? 0) : 0)
+  );
 }
 /** Bônus fixo que as condições dão num teste (perícia opcional). */
 export function conditionTestBonus(mods: ConditionModifiers, skill?: string) {
@@ -940,7 +986,13 @@ export function conditionTestBonus(mods: ConditionModifiers, skill?: string) {
 export function describeEffect(effect: ConditionEffect) {
   const signed = `${effect.value > 0 ? "+" : ""}${effect.value}`;
   if (effect.type === "dados")
-    return `${signed}d20 em ${effect.target && effect.target !== "todos" ? effect.target : "todos os testes"}`;
+    return `${signed}d20 em ${
+      !effect.target || effect.target === "todos"
+        ? "todos os testes"
+        : effect.target === "ataque"
+          ? "testes de ataque"
+          : effect.target
+    }`;
   if (effect.type === "testes") return `${signed} em todos os testes`;
   if (effect.type === "pericia") return `${signed} em ${effect.target || "perícia"}`;
   if (effect.type === "defesa") return `${signed} na Defesa`;

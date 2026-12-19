@@ -28,6 +28,7 @@ import {
   type ItemUse,
 } from "./game";
 import { rollDice } from "./dice";
+import { officialCondition, officialConditions } from "./catalog/conditions";
 const id = z.object({ id: z.uuid() });
 function check(error: { message: string } | null) {
   if (error) throw new Error("Não foi possível concluir a operação. Tente novamente.");
@@ -1103,12 +1104,16 @@ export const listConditions = createServerFn({ method: "POST" })
       .order("name")
       .limit(1000);
     check(error);
-    return (data ?? []).map(conditionRow);
+    return [...officialConditions, ...(data ?? []).map(conditionRow)].sort((a, b) =>
+      a.name.localeCompare(b.name, "pt-BR"),
+    );
   });
 /** Salva a condição; editar a de outra pessoa cria uma cópia sua, sem mexer na original. */
 export const saveCondition = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => conditionInputSchema.extend({ id: z.uuid().optional() }).parse(input))
+  .inputValidator((input) =>
+    conditionInputSchema.extend({ id: z.string().max(80).optional() }).parse(input),
+  )
   .handler(async ({ context, data }) => {
     const body = {
       name: data.name,
@@ -1116,7 +1121,7 @@ export const saveCondition = createServerFn({ method: "POST" })
       effects: JSON.parse(JSON.stringify(data.effects)),
     };
     let original: { owner_id: string; id: string } | null = null;
-    if (data.id) {
+    if (data.id && !officialCondition(data.id)) {
       const { data: found, error } = await context.supabase
         .from("conditions")
         .select("id,owner_id")
@@ -1178,7 +1183,7 @@ export const applyCondition = createServerFn({ method: "POST" })
         campaign_id: z.uuid(),
         character_id: z.uuid().optional(),
         combatant_id: z.uuid().optional(),
-        condition_id: z.uuid(),
+        condition_id: z.string().min(1).max(80),
         duration_rounds: z.number().int().min(1).max(999).nullable(),
         note: z.string().max(300).default(""),
       })
@@ -1187,14 +1192,17 @@ export const applyCondition = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     await requireMaster(context.supabase, context.userId, data.campaign_id);
-    const { data: condition, error } = await context.supabase
-      .from("conditions")
-      .select("*")
-      .eq("id", data.condition_id)
-      .maybeSingle();
-    check(error);
-    if (!condition) throw new Error("Condição não encontrada.");
-    const parsed = conditionRow(condition);
+    let parsed = officialCondition(data.condition_id);
+    if (!parsed) {
+      const { data: condition, error } = await context.supabase
+        .from("conditions")
+        .select("*")
+        .eq("id", data.condition_id)
+        .maybeSingle();
+      check(error);
+      if (!condition) throw new Error("Condição não encontrada.");
+      parsed = conditionRow(condition);
+    }
     if (data.character_id) {
       const { data: ch } = await context.supabase
         .from("characters")

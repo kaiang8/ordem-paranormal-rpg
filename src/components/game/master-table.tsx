@@ -347,7 +347,8 @@ export function AgentControl({
             void doRoll(
               `${chosen.name} (${chosen.attribute})`,
               attributeExpression(
-                effectiveAttribute(s, chosen.attribute) + conditionDice(mods, chosen.attribute),
+                effectiveAttribute(s, chosen.attribute) +
+                  conditionDice(mods, chosen.attribute, chosen.name),
                 chosen.training + chosen.bonus + conditionTestBonus(mods, chosen.name),
               ),
               [...skillRollBonuses(chosen), ...conditionBonus(chosen.name)],

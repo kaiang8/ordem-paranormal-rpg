@@ -68,6 +68,10 @@ import {
   appliedConditionsQuery,
 } from "@/lib/game.queries";
 import { ConditionChips, useRemoveCondition } from "./conditions";
+import { originByName, origins } from "@/lib/catalog/origins";
+import { classCatalog } from "@/lib/catalog/classes";
+import { BookCatalogDialog, type BookEntry } from "./book-catalog";
+import { powerEntries } from "./book-entries";
 import {
   saveCharacter,
   saveCharacterResources,
@@ -139,6 +143,8 @@ import {
   rangeOptions,
   conditionModifiers,
   conditionDice,
+  loadPenalty,
+  weaponDamage,
   conditionTestBonus,
   type RitualVersion,
   type RollResult,
@@ -437,21 +443,19 @@ function CharacterSheet({
     return kept.length ? Math.max(...kept) : null;
   }
   async function attack(weapon: Item) {
-    const bonuses = [
-      ...attackBonuses(s, weapon),
-      ...conditionBonus(attackSkillName(weapon) ?? undefined),
-    ];
+    const skillName = attackSkillName(weapon);
+    const bonuses = [...attackBonuses(s, weapon), ...conditionBonus(skillName ?? undefined)];
     const total = bonuses.reduce((sum, bonus) => sum + bonus.value, 0);
     const result = await doRoll(
       `Ataque: ${weapon.name}`,
-      attributeExpression(diceOf(weapon.testAttribute), total),
+      attributeExpression(diceOf(weapon.testAttribute, skillName, true), total),
       bonuses,
       weapon.threat,
     );
     const natural = result ? keptD20(result) : null;
     if (natural !== null && natural >= weapon.threat && weapon.expression) {
       toast.success(`Crítico com ${weapon.name}!`, {
-        description: `Dano ×${weapon.multiplier}: ${criticalDamage(weapon.expression, weapon.multiplier)}`,
+        description: `Dano ×${weapon.multiplier}: ${weaponDamage(s, weapon, true)}`,
         action: {
           label: "Rolar dano crítico",
           onClick: () => void rollDamage(weapon, true),
@@ -464,7 +468,7 @@ function CharacterSheet({
     const type = weapon.damageType ? ` (${weapon.damageType})` : "";
     return doRoll(
       `${critical ? "Dano crítico" : "Dano"}: ${weapon.name}${type}`,
-      critical ? criticalDamage(weapon.expression, weapon.multiplier) : weapon.expression,
+      weaponDamage(s, weapon, critical),
     );
   }
   function toggleEquipment(itemId: string) {
@@ -616,6 +620,38 @@ function CharacterSheet({
       toast.error(e instanceof Error ? e.message : "Falha no envio.");
     }
   }
+  const [bookOpen, setBookOpen] = useState(false);
+  const [bookTrack, setBookTrack] = useState("");
+  function addFromBook(entry: BookEntry) {
+    const { kind, ...rest } = entry.item;
+    patchSheet({ items: [...s.items, blankItem(kind, rest)] });
+    toast.success(`${entry.name} adicionado.`);
+  }
+  /** Origem do livro: marca as perícias como treinadas e adiciona o poder em Poderes. */
+  function applyOrigin(name: string) {
+    const origin = originByName(name);
+    if (!origin) return;
+    const skills = s.skills.map((skill) =>
+      origin.skills.includes(skill.name) && skill.training < 5 ? { ...skill, training: 5 } : skill,
+    );
+    const has = s.items.some(
+      (entry) => entry.kind === "habilidades" && entry.name === origin.power,
+    );
+    const items = has
+      ? s.items
+      : [
+          ...s.items,
+          blankItem("habilidades", {
+            name: origin.power,
+            description: `Poder de origem (${origin.name}). ${origin.description}`,
+            weight: 0,
+          }),
+        ];
+    patchSheet({ origin: origin.name, skills, items });
+    toast.success(
+      `${origin.name}: ${origin.skills.length ? `${origin.skills.join(" e ")} treinadas` : "escolha duas perícias com o mestre"}, poder ${origin.power} em Poderes.`,
+    );
+  }
   function newItem() {
     const kind = tab === "descricao" ? "combate" : tab;
     setItem({ ...blankItem(kind), name: "" });
@@ -643,8 +679,12 @@ function CharacterSheet({
   const mods = conditionModifiers(applied);
   const removeApplied = useRemoveCondition(ch.campaign_id ?? "none");
   /** Dados de d20 do atributo já com as condições. */
-  const diceOf = (attribute: Attribute) =>
-    effectiveAttribute(s, attribute) + conditionDice(mods, attribute);
+  const diceOf = (attribute: Attribute, skill?: string | null, isAttack = false) =>
+    effectiveAttribute(s, attribute) + conditionDice(mods, attribute, skill, isAttack);
+  const carga = loadPenalty(s);
+  /** Penalidade de carga nas perícias marcadas (proteção pesada, sobrecarga). */
+  const loadBonus = (skill: string): RollBonus[] =>
+    skillTraits[skill]?.load && carga.skills ? [{ label: "Carga", value: -carga.skills }] : [];
   const conditionBonus = (skill?: string): RollBonus[] => {
     const value = conditionTestBonus(mods, skill);
     return value ? [{ label: "Condições", value }] : [];
@@ -1092,13 +1132,13 @@ function CharacterSheet({
             <div title={s.autoDefense ? "10 + Agilidade + equipamentos + bônus" : "Defesa manual"}>
               <Shield size={17} />
               <span>Defesa{s.autoDefense ? " · auto" : ""}</span>
-              <strong>{s.defense + mods.defense}</strong>
+              <strong>{s.defense + mods.defense - carga.defense}</strong>
             </div>
             <div>
               <Footprints size={17} />
               <span>Deslocamento</span>
               <strong>
-                {Math.max(0, s.movement + mods.movement)}
+                {Math.max(0, s.movement + mods.movement - carga.movement)}
                 <small> m</small>
               </strong>
             </div>
@@ -1108,13 +1148,21 @@ function CharacterSheet({
               className={reactions.dodgeTrained ? "" : "untrained"}
               title="Reação Esquiva: soma Reflexos na Defesa contra um ataque"
             >
-              Esquiva <strong>{reactions.dodge + mods.defense}</strong>
+              Esquiva <strong>{reactions.dodge + mods.defense - carga.defense}</strong>
             </span>
             <span
               className={reactions.blockTrained ? "" : "untrained"}
               title="Reação Bloqueio: resistência a dano igual ao bônus de Fortitude contra um ataque corpo a corpo"
             >
               Bloqueio <strong>RD {reactions.block}</strong>
+            </span>
+            <span
+              className={
+                s.skills.some((x) => x.name === "Luta" && x.training > 0) ? "" : "untrained"
+              }
+              title="Contra-ataque (treinado em Luta): quando um ataque corpo a corpo erra você, gaste uma reação para atacar de volta"
+            >
+              Contra-ataque
             </span>
           </div>
           <ResistanceChips values={resistances} />
@@ -1295,10 +1343,17 @@ function CharacterSheet({
                       void doRoll(
                         `${skill.name} (${skill.attribute})`,
                         attributeExpression(
-                          diceOf(skill.attribute),
-                          skill.training + skill.bonus + conditionTestBonus(mods, skill.name),
+                          diceOf(skill.attribute, skill.name),
+                          skill.training +
+                            skill.bonus +
+                            conditionTestBonus(mods, skill.name) +
+                            (loadBonus(skill.name)[0]?.value ?? 0),
                         ),
-                        [...skillRollBonuses(skill), ...conditionBonus(skill.name)],
+                        [
+                          ...skillRollBonuses(skill),
+                          ...conditionBonus(skill.name),
+                          ...loadBonus(skill.name),
+                        ],
                       )
                     }
                   >
@@ -1306,19 +1361,24 @@ function CharacterSheet({
                     <span>{skill.name}</span>
                     {skillTraits[skill.name]?.trainedOnly && (
                       <sup className="skill-mark" title="Somente treinada">
-                        +
+                        *
                       </sup>
                     )}
                     {skillTraits[skill.name]?.load && (
                       <sup
-                        className={`skill-mark ${overloaded ? "alert" : ""}`}
+                        className={`skill-mark ${carga.skills ? "alert" : ""}`}
                         title={
-                          overloaded
-                            ? "Penalidade de carga: você está sobrecarregado"
+                          carga.skills
+                            ? `Penalidade de carga: –${carga.skills} neste teste`
                             : "Sofre penalidade de carga"
                         }
                       >
-                        *
+                        +
+                      </sup>
+                    )}
+                    {skillTraits[skill.name]?.kit && (
+                      <sup className="skill-mark" title="Exige kit de perícia (–5 sem ele)">
+                        k
                       </sup>
                     )}
                   </Button>
@@ -1398,7 +1458,8 @@ function CharacterSheet({
           </div>
           <p className="skill-legend">
             Treino: — destreinado · +5 treinado · +10 veterano · +15 expert. Clique no atributo para
-            usar outro no teste. <b>+</b> somente treinada · <b>*</b> penalidade de carga.
+            usar outro no teste. <b>*</b> somente treinada · <b>+</b> penalidade de carga · <b>k</b>{" "}
+            exige kit.
           </p>
           {editable && (
             <Button
@@ -1429,10 +1490,26 @@ function CharacterSheet({
           <div className="content-heading">
             <h2>{tabs.find((t) => t.id === tab)?.label}</h2>
             {tab !== "descricao" && (
-              <Button variant="outline" size="sm" disabled={!editable} onClick={newItem}>
-                <Plus />
-                Adicionar
-              </Button>
+              <div className="content-heading-actions">
+                {tab === "habilidades" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!editable}
+                    onClick={() => {
+                      setBookTrack(s.track);
+                      setBookOpen(true);
+                    }}
+                  >
+                    <BookOpen />
+                    Do livro
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" disabled={!editable} onClick={newItem}>
+                  <Plus />
+                  Adicionar
+                </Button>
+              </div>
             )}
           </div>
           {tab === "inventario" && <InventoryStatus sheet={s} load={load} capacity={capacity} />}
@@ -1653,7 +1730,7 @@ function CharacterSheet({
                             variant="ghost"
                             size="icon"
                             className="crit-damage-button"
-                            title={`Dano crítico de ${i.name}: ${criticalDamage(i.expression, i.multiplier)}`}
+                            title={`Dano crítico de ${i.name}: ${weaponDamage(s, i, true)}`}
                             aria-label={`Rolar dano crítico de ${i.name}`}
                             disabled={rolling}
                             onClick={() => void rollDamage(i, true)}
@@ -1851,6 +1928,19 @@ function CharacterSheet({
             />
             <Field label="Jogador" value={s.player} onChange={(player) => patchSheet({ player })} />
             <Field label="Origem" value={s.origin} onChange={(origin) => patchSheet({ origin })} />
+            <Choice
+              label="Origem do livro (marca perícias e poder)"
+              value=""
+              disabled={!editable}
+              onChange={applyOrigin}
+              options={[
+                { value: "", label: "Escolher…" },
+                ...origins.map((origin) => ({
+                  value: origin.name,
+                  label: `${origin.name}${origin.skills.length ? ` — ${origin.skills.join(", ")}` : ""}`,
+                })),
+              ]}
+            />
             <Choice
               label="Classe"
               value={standardClass ? s.className : "Personalizada"}
@@ -2403,6 +2493,21 @@ function CharacterSheet({
                       ]}
                     />
                   </div>
+                  <Choice
+                    label="Somar Força no dano"
+                    value={item.strengthDamage}
+                    onChange={(v) =>
+                      setItem({
+                        ...item,
+                        strengthDamage: v === "sim" ? "sim" : v === "nao" ? "nao" : "auto",
+                      })
+                    }
+                    options={[
+                      { value: "auto", label: "Automático (só corpo a corpo)" },
+                      { value: "sim", label: "Sim (ex.: arma de arremesso)" },
+                      { value: "nao", label: "Não" },
+                    ]}
+                  />
                   <p className="editor-note">
                     Crítico {criticalText(item)}: um resultado natural de {item.threat}
                     {item.threat < 20 ? " ou mais" : ""} no d20 é crítico, e os dados de dano são
@@ -2520,6 +2625,19 @@ function CharacterSheet({
                     setItem({
                       ...item,
                       defenseBonus: Math.max(-99, Math.min(99, Number(v))),
+                    })
+                  }
+                />
+              )}
+              {isEquipment(item) && (
+                <Field
+                  label="Penalidade de carga enquanto vestido (proteção pesada: 5)"
+                  type="number"
+                  value={item.loadPenalty}
+                  onChange={(v) =>
+                    setItem({
+                      ...item,
+                      loadPenalty: Math.max(0, Math.min(20, Math.round(Number(v)) || 0)),
                     })
                   }
                 />
@@ -2734,6 +2852,43 @@ function CharacterSheet({
           </Button>
         </DialogContent>
       </Dialog>
+      <BookCatalogDialog
+        open={bookOpen}
+        onOpenChange={setBookOpen}
+        title="Poderes do livro"
+        description="Habilidades que o NEX libera (esmaecidas: ainda não alcançadas), trilhas, poderes de classe, paranormais e de origem. Clique no nome para ler tudo."
+        entries={tab === "habilidades" ? powerEntries(s, bookTrack) : []}
+        owned={new Set(s.items.map((entry) => entry.name))}
+        onAdd={addFromBook}
+        header={
+          classCatalog(s.className) ? (
+            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+              <Choice
+                label="Trilha"
+                value={bookTrack}
+                onChange={setBookTrack}
+                options={[
+                  { value: "", label: "Todas as trilhas" },
+                  ...(classCatalog(s.className)?.tracks ?? []).map((entry) => ({
+                    value: entry.name,
+                    label: `${entry.name} — ${entry.summary}`,
+                  })),
+                ]}
+              />
+              {bookTrack && bookTrack !== s.track && (
+                <Button size="sm" onClick={() => patchSheet({ track: bookTrack })}>
+                  Usar como minha trilha
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="editor-note">
+              A classe {s.className} não está no livro básico: aparecem os poderes paranormais, de
+              origem e das outras classes.
+            </p>
+          )
+        }
+      />
       <ImageCropDialog
         file={cropFile}
         title={cropTarget === "item" ? "Enquadrar foto do item" : "Enquadrar retrato"}

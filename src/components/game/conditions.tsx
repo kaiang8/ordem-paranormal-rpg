@@ -121,7 +121,9 @@ function EffectsEditor({
               onChange={(target) => update(index, { target })}
               options={[
                 { value: "todos", label: "Todos os testes" },
+                { value: "ataque", label: "Testes de ataque" },
                 ...attributes.map((key) => ({ value: key, label: attributeNames[key] })),
+                ...skillDefaults.map(([name]) => ({ value: name, label: name })),
               ]}
             />
           )}
@@ -290,7 +292,7 @@ export function ConditionLibraryDialog({
                         <span>
                           {condition.effects.map(describeEffect).join(" · ") ||
                             "Sem efeito automático"}
-                          {mine ? " · sua" : ""}
+                          {mine ? " · sua" : condition.owner_id === "livro" ? " · livro" : ""}
                         </span>
                       </div>
                       <Button
