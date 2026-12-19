@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Hourglass, Lock, Plus, RotateCw, Sparkles, Users, X, Check } from "lucide-react";
+import {
+  ChevronDown,
+  Hourglass,
+  Lock,
+  Plus,
+  RotateCw,
+  Sparkles,
+  Users,
+  X,
+  Check,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -216,10 +226,17 @@ export function TrackPanel({
 }) {
   const catalog = classCatalog(sheet.className);
   const [showVersatility, setShowVersatility] = useState(false);
+  const [open, setOpen] = useState(false);
   if (!catalog) return null;
   const track = catalog.tracks.find((entry) => entry.name === sheet.track);
   const owned = new Set(sheet.items.map((item) => item.name));
   const versatilityTaken = sheet.items.some((item) => item.source === "versatilidade");
+  const trackAbilities =
+    catalog?.tracks.find((entry) => entry.name === sheet.track)?.abilities ?? [];
+  const ownedCount = trackAbilities.filter((ability) => owned.has(ability.name)).length;
+  const available = trackAbilities.filter(
+    (ability) => sheet.nex >= ability.nex && !owned.has(ability.name),
+  ).length;
   if (!track)
     return (
       <div className="track-panel empty">
@@ -236,106 +253,123 @@ export function TrackPanel({
       </div>
     );
   return (
-    <div className="track-panel">
-      <div className="track-head">
+    <div className={`track-panel ${open ? "open" : "closed"}`}>
+      <button
+        type="button"
+        className="track-head"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
         <span className="field-caption">TRILHA</span>
         <strong>{track.name}</strong>
         {track.status && <em>{track.status}</em>}
-      </div>
-      <ol className="track-steps">
-        {track.abilities.map((ability) => {
-          const unlocked = sheet.nex >= ability.nex;
-          const has = owned.has(ability.name);
-          return (
-            <li
-              key={`${ability.nex}-${ability.name}`}
-              className={`${unlocked ? "" : "locked"} ${has ? "owned" : ""}`}
-            >
-              <span className="track-nex">NEX {ability.nex}%</span>
-              <div>
-                <strong>{ability.name}</strong>
-                <p>{ability.description}</p>
-              </div>
-              {has ? (
-                <span className="track-state">
-                  <Check size={13} /> na ficha
-                </span>
-              ) : unlocked ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!editable}
-                  onClick={() =>
-                    onAdd({
-                      kind: "habilidades",
-                      name: ability.name,
-                      description: `Trilha ${track.name}, NEX ${ability.nex}%. ${ability.description}`,
-                      source: "trilha",
-                      weight: 0,
-                    })
-                  }
+        <span className="track-summary">
+          {ownedCount}/{track.abilities.length} na ficha
+          {available > 0 && <b> · {available} para adicionar</b>}
+        </span>
+        <span className="track-toggle">
+          {open ? "Fechar" : available > 0 ? "Adicionar poderes" : "Ver poderes"}
+          <ChevronDown size={14} />
+        </span>
+      </button>
+      {open && (
+        <>
+          <ol className="track-steps">
+            {track.abilities.map((ability) => {
+              const unlocked = sheet.nex >= ability.nex;
+              const has = owned.has(ability.name);
+              return (
+                <li
+                  key={`${ability.nex}-${ability.name}`}
+                  className={`${unlocked ? "" : "locked"} ${has ? "owned" : ""}`}
                 >
-                  <Plus /> Adicionar
-                </Button>
-              ) : (
-                <span className="track-state">
-                  <Lock size={12} /> NEX {ability.nex}%
+                  <span className="track-nex">NEX {ability.nex}%</span>
+                  <div>
+                    <strong>{ability.name}</strong>
+                    <p>{ability.description}</p>
+                  </div>
+                  {has ? (
+                    <span className="track-state">
+                      <Check size={13} /> na ficha
+                    </span>
+                  ) : unlocked ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!editable}
+                      onClick={() =>
+                        onAdd({
+                          kind: "habilidades",
+                          name: ability.name,
+                          description: `Trilha ${track.name}, NEX ${ability.nex}%. ${ability.description}`,
+                          source: "trilha",
+                          weight: 0,
+                        })
+                      }
+                    >
+                      <Plus /> Adicionar
+                    </Button>
+                  ) : (
+                    <span className="track-state">
+                      <Lock size={12} /> NEX {ability.nex}%
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {sheet.nex >= 50 && (
+            <div className="versatility">
+              <button
+                type="button"
+                className="versatility-toggle"
+                onClick={() => setShowVersatility((v) => !v)}
+              >
+                <strong>Versatilidade (NEX 50%)</strong>
+                <span>
+                  {versatilityTaken
+                    ? "já escolhida"
+                    : "um poder de classe ou o primeiro poder de outra trilha da sua classe"}
                 </span>
+              </button>
+              {showVersatility && (
+                <ul>
+                  {catalog.tracks
+                    .filter((entry) => entry.name !== track.name)
+                    .map((entry) => {
+                      const first = entry.abilities.find((ability) => ability.nex === 10);
+                      if (!first) return null;
+                      const has = owned.has(first.name);
+                      return (
+                        <li key={entry.name}>
+                          <span>
+                            <strong>{first.name}</strong> <small>({entry.name})</small>
+                            <small className="block">{first.description}</small>
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!editable || has || versatilityTaken}
+                            onClick={() =>
+                              onAdd({
+                                kind: "habilidades",
+                                name: first.name,
+                                description: `Versatilidade: primeiro poder da trilha ${entry.name}. ${first.description}`,
+                                source: "versatilidade",
+                                weight: 0,
+                              })
+                            }
+                          >
+                            {has ? "Na ficha" : "Escolher"}
+                          </Button>
+                        </li>
+                      );
+                    })}
+                </ul>
               )}
-            </li>
-          );
-        })}
-      </ol>
-      {sheet.nex >= 50 && (
-        <div className="versatility">
-          <button
-            type="button"
-            className="versatility-toggle"
-            onClick={() => setShowVersatility((v) => !v)}
-          >
-            <strong>Versatilidade (NEX 50%)</strong>
-            <span>
-              {versatilityTaken
-                ? "já escolhida"
-                : "um poder de classe ou o primeiro poder de outra trilha da sua classe"}
-            </span>
-          </button>
-          {showVersatility && (
-            <ul>
-              {catalog.tracks
-                .filter((entry) => entry.name !== track.name)
-                .map((entry) => {
-                  const first = entry.abilities.find((ability) => ability.nex === 10);
-                  if (!first) return null;
-                  const has = owned.has(first.name);
-                  return (
-                    <li key={entry.name}>
-                      <span>
-                        <strong>{first.name}</strong> <small>({entry.name})</small>
-                        <small className="block">{first.description}</small>
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!editable || has || versatilityTaken}
-                        onClick={() =>
-                          onAdd({
-                            kind: "habilidades",
-                            name: first.name,
-                            description: `Versatilidade: primeiro poder da trilha ${entry.name}. ${first.description}`,
-                            source: "versatilidade",
-                            weight: 0,
-                          })
-                        }
-                      >
-                        {has ? "Na ficha" : "Escolher"}
-                      </Button>
-                    </li>
-                  );
-                })}
-            </ul>
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );
