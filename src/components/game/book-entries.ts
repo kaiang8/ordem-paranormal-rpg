@@ -2,7 +2,7 @@ import { classCatalog, classCatalogs, generalPowers } from "@/lib/catalog/classe
 import { paranormalPowers } from "@/lib/catalog/paranormal-powers";
 import { origins } from "@/lib/catalog/origins";
 import { ritualCatalog } from "@/lib/catalog/rituals";
-import { categoryLabels, type Sheet } from "@/lib/game";
+import { categoryLabels, type Item, type OnUse, type Sheet } from "@/lib/game";
 import {
   ammoCatalog,
   gearCatalog,
@@ -30,12 +30,21 @@ const power = (
   ...(muted ? { muted } : {}),
   item: {
     kind: "habilidades",
+    source: powerSource(group),
     name,
     description: meta ? `${description}\n\n${meta}` : description,
     weight: 0,
   },
 });
 
+/** Origem do poder para os filtros da aba Poderes. */
+function powerSource(group: string) {
+  if (group.startsWith("Trilha")) return "trilha";
+  if (group.startsWith("Poderes paranormais")) return "paranormal";
+  if (group.startsWith("Poderes de origem")) return "origem";
+  if (group.startsWith("Poderes gerais")) return "geral";
+  return "classe";
+}
 /** Poderes do livro para a aba Poderes: o que o NEX libera, poderes de classe, paranormais e de origem. */
 export function powerEntries(sheet: Sheet, track: string): BookEntry[] {
   const own = classCatalog(sheet.className);
@@ -121,8 +130,51 @@ export function powerEntries(sheet: Sheet, track: string): BookEntry[] {
   return entries;
 }
 
-function itemEntry(entry: CatalogItem): BookEntry {
+const onUseOf = (
+  resource: OnUse["resource"],
+  amount: string,
+  extra: Partial<OnUse> = {},
+): OnUse => ({
+  resource,
+  amount,
+  temporary: false,
+  effects: [],
+  duration: "",
+  ...extra,
+});
+/** O que os consumíveis do catálogo fazem no botão Usar (resumo das regras do item). */
+const consumableUse: Record<string, OnUse> = {
+  cicatrizante: onUseOf("life", "2d8+2"),
+  "alimento energetico": onUseOf("effort", "1d4"),
+  "anti inflamatorio": onUseOf("life", "1d8+2", { temporary: true }),
+  calmante: onUseOf("sanity", "1d8+2"),
+  estimulante: onUseOf("effort", "2d6+4", {
+    temporary: true,
+    effects: [{ type: "pericia", target: "Reflexos", value: 2 }],
+    duration: "1d4 rodadas",
+  }),
+  broncodilatador: onUseOf("", "", {
+    effects: [{ type: "pericia", target: "Fortitude", value: 5 }],
+    duration: "até o fim do dia (contra asfixiado/fatigado)",
+  }),
+  coagulante: onUseOf("", "", {
+    effects: [{ type: "pericia", target: "Fortitude", value: 5 }],
+    duration: "até o fim do dia (para se estabilizar do sangramento)",
+  }),
+};
+/** Completa seção do inventário e efeito "ao usar" dos itens do catálogo. */
+function withUse(entry: CatalogItem): Partial<Item> & { kind: Item["kind"] } {
   const it = entry.item;
+  const onUse = consumableUse[plainName(entry.name)];
+  const ammo = /muni[cç]/i.test(entry.group);
+  return {
+    ...it,
+    ...(ammo && it.kind === "inventario" ? { section: "municao" as const } : {}),
+    ...(onUse ? { onUse, itemType: "consumable" as const, quantity: it.quantity ?? 1 } : {}),
+  };
+}
+function itemEntry(entry: CatalogItem): BookEntry {
+  const it = withUse(entry);
   const meta = [
     `Cat. ${categoryLabels[it.category ?? 0]}`,
     it.expression ? `Dano ${it.expression}${it.damageType ? ` ${it.damageType}` : ""}` : "",
@@ -190,6 +242,7 @@ export function equipmentEntries(tab: "combate" | "inventario"): BookEntry[] {
   return [...[...homebrew, ...book].map(itemEntry), ...mods, ...bookMods];
 }
 /** Rituais do livro, agrupados por círculo; os acima do círculo que o NEX permite ficam esmaecidos. */
+const ritualElements = ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"];
 export function ritualEntries(sheet: Sheet): BookEntry[] {
   const maxCircle = sheet.nex >= 85 ? 4 : sheet.nex >= 55 ? 3 : sheet.nex >= 25 ? 2 : 1;
   const sorted = [...ritualCatalog].sort(
@@ -211,6 +264,7 @@ export function ritualEntries(sheet: Sheet): BookEntry[] {
       .join(" · "),
     description: ritual.description,
     muted: ritual.circle > maxCircle,
+    tags: ritualElements.filter((element) => ritual.element.includes(element)),
     item: {
       kind: "rituais",
       name: ritual.name,

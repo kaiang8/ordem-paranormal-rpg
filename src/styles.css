@@ -2556,18 +2556,10 @@ h1,
   background: color-mix(in oklch, var(--meter-color) 12%, var(--secondary));
 }
 .resource-bar progress::-webkit-progress-value {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--meter-color) 0 6px,
-    transparent 6px 8px
-  );
+  background: repeating-linear-gradient(90deg, var(--meter-color) 0 6px, transparent 6px 8px);
 }
 .resource-bar progress::-moz-progress-bar {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--meter-color) 0 6px,
-    transparent 6px 8px
-  );
+  background: repeating-linear-gradient(90deg, var(--meter-color) 0 6px, transparent 6px 8px);
 }
 .resource-controls {
   justify-content: space-between;
@@ -2636,7 +2628,11 @@ h1,
 }
 .portrait.cutout {
   border-color: transparent;
-  background: radial-gradient(circle at 50% 60%, color-mix(in oklch, var(--primary) 14%, transparent), transparent 70%);
+  background: radial-gradient(
+    circle at 50% 60%,
+    color-mix(in oklch, var(--primary) 14%, transparent),
+    transparent 70%
+  );
 }
 .portrait.cutout > img {
   object-fit: contain;
@@ -3022,7 +3018,11 @@ h1,
   padding-bottom: 9vh;
 }
 .dice-overlay.\33 d {
-  background: radial-gradient(ellipse 60% 50% at 50% 48%, oklch(0.1 0.01 70 / 0.55), transparent 75%);
+  background: radial-gradient(
+    ellipse 60% 50% at 50% 48%,
+    oklch(0.1 0.01 70 / 0.55),
+    transparent 75%
+  );
   animation: dice-fade 0.2s ease-out;
 }
 .dice-canvas {
@@ -4491,4 +4491,273 @@ h1,
 .content-heading-actions {
   display: flex;
   gap: 6px;
+}
+
+/* Sub-abas e filtros (inventário, rituais, poderes, catálogo) */
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.filter-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+.filter-chips button small {
+  font-size: 9px;
+  opacity: 0.7;
+}
+.filter-chips button.active,
+.filter-chips button[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+}
+.filter-chips.sub-tabs {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.filter-chips.elements .chip-sangue.active {
+  color: #d43b3b;
+  border-color: #d43b3b;
+}
+.filter-chips.elements .chip-morte.active {
+  color: #b9b9b9;
+  border-color: #b9b9b9;
+}
+.filter-chips.elements .chip-conhecimento.active {
+  color: #e2b340;
+  border-color: #e2b340;
+}
+.filter-chips.elements .chip-energia.active {
+  color: #b05ce0;
+  border-color: #b05ce0;
+}
+.filter-chips.elements .chip-medo.active {
+  color: #f0f0f0;
+  border-color: #f0f0f0;
+}
+.ritual-filters {
+  display: grid;
+  gap: 0;
+}
+.item-group {
+  margin: 14px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  border-bottom: 1px dashed var(--border);
+  padding-bottom: 4px;
+}
+
+/* HUD do turno: PE por turno e efeitos ativos */
+.turn-panel {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.turn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.turn-head > span {
+  display: grid;
+  line-height: 1.1;
+}
+.turn-head small {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+.turn-head strong {
+  font-size: 16px;
+}
+.turn-head > span.over strong,
+.turn-warning {
+  color: var(--destructive);
+}
+.turn-head button {
+  margin-left: auto;
+}
+.turn-warning {
+  font-size: 12px;
+  margin: 0;
+}
+.active-effects {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.active-effects li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border-left: 3px solid var(--primary);
+  background: color-mix(in oklch, var(--primary) 7%, transparent);
+}
+.active-effects li.temporary {
+  border-left-color: var(--muted-foreground);
+  background: var(--muted);
+}
+.active-effects li span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.active-effects li small {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.active-effects li button {
+  color: var(--muted-foreground);
+}
+
+/* Trilha na aba Poderes */
+.track-panel {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.track-panel.empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.track-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.track-head strong {
+  font-size: 16px;
+}
+.track-head em {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.track-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.track-steps li {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.track-steps li.locked {
+  opacity: 0.55;
+}
+.track-steps li p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.track-nex,
+.track-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.track-steps li.owned .track-state {
+  color: var(--primary);
+}
+.versatility {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+.versatility-toggle {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.versatility-toggle span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+@media (max-width: 640px) {
+  .track-steps li {
+    grid-template-columns: 1fr auto;
+  }
+  .track-nex {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Usar item em si ou em outro agente */
+.use-targets {
+  display: grid;
+  gap: 8px;
+}
+.use-targets .field-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* Olhinho da senha */
+.password-field {
+  position: relative;
+  display: block;
+}
+.password-field input {
+  padding-right: 38px;
+}
+.password-eye {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+.password-eye:hover {
+  color: var(--foreground);
 }

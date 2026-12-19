@@ -47,3 +47,10 @@ use the editor.
 - Rank/prestige, item categories, PV/SAN states (Morrendo/Enlouquecendo counters), attack criticals (threat margin and multiplier), resistances, ritual DC and ritual versions live in `src/lib/game.ts`. Ritual Discente/Verdadeiro use goes through `useRitualVersion` (owner-only, `mutateSheet` + `item_uses` insert).
 - Book content (Ordem Paranormal RPG básico) lives in `src/lib/catalog/` as static data with summaries in our own words: official conditions (served together with DB conditions; ids `oficial-*`, owner `livro`, copied on edit), origins, class abilities/powers/tracks, paranormal powers, equipment and rituals. Never paste book text verbatim. The sheet's "Do livro" dialog (`book-catalog.tsx`, entries built in `book-entries.ts`) only creates normal sheet items from them.
 - The table's homebrew ("Ordem Símia v0.6") takes precedence over the book: `classes.ts`, `origins.ts` and `paranormal-powers.ts` are built from the homebrew (its own wording), and `equipment-homebrew.ts` adds homebrew gear that replaces book items with the same name. Rituals and conditions still come from the book (the homebrew's ritual chapter is unfinished).
+
+## Organização da ficha (trilhas, sub-abas, uso de itens, turno)
+
+- Inventário tem sub-abas por `itemSection(item)` (`section: "auto"` deduz pelo tipo); armas ficam em Combate.
+- `onUse` descreve o que um item faz no botão Usar (recurso + quantidade/dados, temporário, efeitos e duração). O uso real passa por `useConsumable` no servidor (rola os dados, aplica em você ou num agente da mesma campanha).
+- Sustentado/concentração (`isSustained`) vai para `activeEffects` e aparece no HUD de equipamentos; "Novo turno" cobra a manutenção e zera `turnSpent`.
+- Versatilidade (NEX 50%): um poder de classe ou o primeiro poder de outra trilha da própria classe (`source: "versatilidade"`), uma vez só.

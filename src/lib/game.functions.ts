@@ -12,6 +12,8 @@ import {
   itemSchema,
   versionCosts,
   canPay,
+  applyOnUse,
+  itemCosts,
   creatureDataSchema,
   conditionInputSchema,
   conditionEffectsSchema,
@@ -159,6 +161,8 @@ export const saveCharacter = createServerFn({ method: "POST" })
             items: sheetSchema.shape.items,
             offers: sheetSchema.shape.offers,
             notices: sheetSchema.shape.notices,
+            activeEffects: sheetSchema.shape.activeEffects,
+            tempPoints: sheetSchema.shape.tempPoints,
             campaign_id: z.uuid().nullable(),
           })
           .optional(),
@@ -1562,4 +1566,102 @@ export const updateCombat = createServerFn({ method: "POST" })
       }
     }
     return { ok: true };
+  });
+
+/**
+ * Usa um consumível com efeito "ao usar" em você ou num agente da mesma campanha: desconta uma
+ * unidade (e custos) do dono, rola a quantidade no servidor e aplica no alvo.
+ */
+export const useConsumable = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        character_id: z.uuid(),
+        item_id: z.string().min(1).max(200),
+        target_id: z.uuid().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const db = await admin();
+    const targetId = data.target_id && data.target_id !== data.character_id ? data.target_id : null;
+    let targetRow: { id: string; name: string; campaign_id: string | null } | null = null;
+    if (targetId) {
+      const [{ data: source }, { data: target }] = await Promise.all([
+        db
+          .from("characters")
+          .select("id,campaign_id,owner_id")
+          .eq("id", data.character_id)
+          .maybeSingle(),
+        db.from("characters").select("id,name,campaign_id").eq("id", targetId).maybeSingle(),
+      ]);
+      if (!source || source.owner_id !== context.userId) throw new Error("Ficha não encontrada.");
+      if (!target || !source.campaign_id || target.campaign_id !== source.campaign_id)
+        throw new Error("Só dá para usar em agentes da mesma campanha.");
+      targetRow = target;
+    }
+    const state: { item: Item | null; amount: number } = { item: null, amount: 0 };
+    const saved = await mutateSheet(data.character_id, (sheet, row) => {
+      if (row.owner_id !== context.userId) throw new Error("Só o dono pode usar este item.");
+      const item = sheet.items.find((entry) => entry.id === data.item_id);
+      if (!item) throw new Error("Item não encontrado.");
+      if (item.itemType === "consumable" && item.quantity < 1)
+        throw new Error("Este consumível acabou.");
+      const costs = itemCosts(item);
+      if (!canPay(sheet, costs)) throw new Error("PV, sanidade ou PE insuficientes para este uso.");
+      const amount =
+        item.onUse.resource && item.onUse.amount.trim()
+          ? /d/i.test(item.onUse.amount)
+            ? Math.max(0, rollDice(item.onUse.amount.replace(/\s/g, "")).total)
+            : Math.max(0, Math.round(Number(item.onUse.amount)) || 0)
+          : 0;
+      state.item = item;
+      state.amount = amount;
+      let next: Sheet = {
+        ...sheet,
+        items: sheet.items.map((entry) =>
+          entry.id === item.id && entry.itemType === "consumable"
+            ? { ...entry, quantity: Math.max(0, entry.quantity - 1) }
+            : entry,
+        ),
+        resources: {
+          life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
+          sanity: {
+            ...sheet.resources.sanity,
+            current: sheet.resources.sanity.current - costs.sanity,
+          },
+          effort: {
+            ...sheet.resources.effort,
+            current: sheet.resources.effort.current - costs.effort,
+          },
+        },
+        turnSpent: Math.min(999, sheet.turnSpent + costs.effort),
+      };
+      if (!targetRow) next = applyOnUse(next, item, amount);
+      return next;
+    });
+    const used = state.item;
+    if (!saved || !used) throw new Error("Ficha não encontrada.");
+    let target = null;
+    if (targetRow)
+      target = await mutateSheet(targetRow.id, (sheet) => applyOnUse(sheet, used, state.amount));
+    const names = { life: "PV", sanity: "SAN", effort: "PE" } as const;
+    const gain =
+      used.onUse.resource && state.amount
+        ? ` (+${state.amount} ${names[used.onUse.resource]}${used.onUse.temporary ? " temp." : ""})`
+        : "";
+    const { error } = await db.from("item_uses").insert({
+      owner_id: context.userId,
+      character_id: saved.id,
+      campaign_id: saved.campaign_id,
+      character_name: saved.name,
+      item_id: used.id,
+      item_kind: used.kind,
+      item_name: `${used.name}${targetRow ? ` → ${targetRow.name}` : ""}${gain}`,
+      costs: itemCosts(used),
+      quantity_used: used.itemType === "consumable" ? 1 : 0,
+    });
+    check(error);
+    return { saved, target, amount: state.amount };
   });

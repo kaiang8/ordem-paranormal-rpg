@@ -73,6 +73,18 @@ import { classCatalog } from "@/lib/catalog/classes";
 import { BookCatalogDialog, type BookEntry } from "./book-catalog";
 import { equipmentEntries, powerEntries, ritualEntries } from "./book-entries";
 import {
+  FilterChips,
+  OnUseEditor,
+  TrackPanel,
+  TurnPanel,
+  UseItemDialog,
+  elementOptions,
+  powerFilterOptions,
+  powerMatches,
+  sectionOptions,
+  type PowerFilter,
+} from "./sheet-organize";
+import {
   saveCharacter,
   saveCharacterResources,
   deleteCharacter,
@@ -80,6 +92,7 @@ import {
   createMasterRoll,
   useCharacterItem,
   useRitualVersion,
+  useConsumable,
   offerItem,
   incomingOffers,
   respondOffer,
@@ -145,6 +158,14 @@ import {
   conditionDice,
   loadPenalty,
   weaponDamage,
+  sheetModifiers,
+  itemSection,
+  isSustained,
+  hasOnUse,
+  applyOnUse,
+  describeOnUse,
+  itemSections,
+  type ItemSection,
   conditionTestBonus,
   type RitualVersion,
   type RollResult,
@@ -185,6 +206,11 @@ function CharacterSheet({
   const [exampleRolls, setExampleRolls] = useState<GameRoll[]>([]);
   const [exampleUses, setExampleUses] = useState<ItemUse[]>([]);
   const [usingItem, setUsingItem] = useState<string | null>(null);
+  const [invSection, setInvSection] = useState<"todos" | ItemSection>("todos");
+  const [ritualCircle, setRitualCircle] = useState(0);
+  const [ritualElement, setRitualElement] = useState("");
+  const [powerFilter, setPowerFilter] = useState<PowerFilter>("todos");
+  const [useTarget, setUseTarget] = useState<Item | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [temporaryOpen, setTemporaryOpen] = useState(false);
@@ -217,6 +243,7 @@ function CharacterSheet({
   const roll = useServerFn(createRoll);
   const applyItem = useServerFn(useCharacterItem);
   const applyVersion = useServerFn(useRitualVersion);
+  const applyConsumable = useServerFn(useConsumable);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const dice = useDiceRoll();
@@ -249,6 +276,8 @@ function CharacterSheet({
                 items: known.sheet.items,
                 offers: known.sheet.offers,
                 notices: known.sheet.notices,
+                activeEffects: known.sheet.activeEffects,
+                tempPoints: known.sheet.tempPoints,
                 campaign_id: known.campaign_id,
               },
             },
@@ -481,6 +510,80 @@ function CharacterSheet({
       ),
     });
   }
+  /** Depois de usar: soma os PE no turno e põe no HUD o que é sustentado. */
+  function afterUse(target: Item, costs: { effort: number }) {
+    patchSheet({
+      turnSpent: Math.min(999, latest.current.sheet.turnSpent + costs.effort),
+      ...(isSustained(target)
+        ? {
+            activeEffects: [
+              ...latest.current.sheet.activeEffects.filter((effect) => effect.source !== target.id),
+              {
+                id: crypto.randomUUID(),
+                name: target.name,
+                kind: "sustentado" as const,
+                upkeep: target.kind === "rituais" && !target.sustained ? 1 : target.upkeep,
+                effects: [],
+                duration: target.duration,
+                source: target.id,
+              },
+            ].slice(-30),
+          }
+        : {}),
+    });
+    if (isSustained(target))
+      toast.message(`${target.name} está ativo no HUD`, {
+        description:
+          "Ele cobra PE no início de cada turno. Use “Novo turno” para pagar ou encerre quando acabar.",
+      });
+  }
+  /** Consumível com "ao usar": em você ou em outro agente da campanha. */
+  async function doConsume(target: Item, targetId: string) {
+    setUseTarget(null);
+    if (example) {
+      const amount =
+        target.onUse.resource && target.onUse.amount
+          ? /d/i.test(target.onUse.amount)
+            ? rollDice(target.onUse.amount.replace(/\s/g, "")).total
+            : Number(target.onUse.amount) || 0
+          : 0;
+      setCh((prev) => ({
+        ...prev,
+        sheet: applyOnUse(
+          {
+            ...prev.sheet,
+            items: prev.sheet.items.map((entry) =>
+              entry.id === target.id && entry.itemType === "consumable"
+                ? { ...entry, quantity: Math.max(0, entry.quantity - 1) }
+                : entry,
+            ),
+          },
+          target,
+          amount,
+        ),
+      }));
+      toast.success(`${target.name} usado${amount ? `: ${amount}` : ""}.`);
+      return;
+    }
+    setUsingItem(target.id);
+    try {
+      if (JSON.stringify(latest.current) !== baseline.current) await persist(latest.current);
+      const result = await applyConsumable({
+        data: { character_id: ch.id, item_id: target.id, target_id: targetId },
+      });
+      baseline.current = JSON.stringify(result.saved);
+      latest.current = result.saved;
+      setCh(result.saved);
+      await qc.invalidateQueries({ queryKey: ["itemUses"] });
+      toast.success(
+        `${target.name} usado${result.target ? ` em ${result.target.name}` : ""}${result.amount ? `: ${result.amount}` : ""}.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível usar o item.");
+    } finally {
+      setUsingItem(null);
+    }
+  }
   async function doUseItem(target: Item, version: RitualVersion = "normal") {
     const costs = versionCosts(target, version);
     const payable = version === "normal" ? canUseItem(s, target) : canPay(s, costs);
@@ -533,6 +636,7 @@ function CharacterSheet({
         ...prev,
       ]);
       toast.success(`${usedName} usado.`);
+      afterUse(target, costs);
       return;
     }
     setUsingItem(target.id);
@@ -574,6 +678,7 @@ function CharacterSheet({
       ]);
       setStatus("Salvo");
       toast.success(`${usedName} usado. Os custos foram descontados.`);
+      afterUse(target, costs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível usar este registro.");
     } finally {
@@ -676,7 +781,7 @@ function CharacterSheet({
     refetchInterval: 15000,
   });
   const applied = campaignApplied.filter((entry) => entry.character_id === ch.id);
-  const mods = conditionModifiers(applied);
+  const mods = sheetModifiers(s, applied);
   const removeApplied = useRemoveCondition(ch.campaign_id ?? "none");
   /** Dados de d20 do atributo já com as condições. */
   const diceOf = (attribute: Attribute, skill?: string | null, isAttack = false) =>
@@ -703,6 +808,16 @@ function CharacterSheet({
     enabled: giveItem !== null && !!ch.campaign_id,
   });
   const tradePartners = tradeCampaign?.teammates ?? [];
+  const { data: useCampaign } = useQuery({
+    ...campaignQuery(ch.campaign_id ?? "none"),
+    enabled: useTarget !== null && !!ch.campaign_id,
+  });
+  const useTargets = [...(useCampaign?.characters ?? []), ...(useCampaign?.teammates ?? [])]
+    .filter(
+      (entry, index, list) =>
+        entry.id !== ch.id && list.findIndex((x) => x.id === entry.id) === index,
+    )
+    .map((entry) => ({ id: entry.id, name: entry.name, player: entry.sheet.player }));
   function openGive(entry: Item) {
     setGiveItem(entry);
     setGiveTo("");
@@ -774,6 +889,21 @@ function CharacterSheet({
       });
   }
   const equippedItems = s.items.filter((entry) => isEquipment(entry) && entry.equipped);
+  const tabItems = s.items.filter((entry) => entry.kind === tab);
+  const visibleItems = tabItems.filter(
+    (entry) =>
+      (tab !== "inventario" || invSection === "todos" || itemSection(entry) === invSection) &&
+      (tab !== "rituais" ||
+        ((!ritualCircle || entry.circle === ritualCircle) &&
+          (!ritualElement || entry.element.includes(ritualElement)))) &&
+      (tab !== "habilidades" || powerMatches(entry, powerFilter)),
+  );
+  const orderedItems =
+    tab === "rituais"
+      ? [...visibleItems].sort(
+          (a, b) => a.circle - b.circle || a.name.localeCompare(b.name, "pt-BR"),
+        )
+      : visibleItems;
   const equipmentDefense = equippedItems.reduce((total, entry) => total + entry.defenseBonus, 0);
   const effortLimit = effortLimitPerTurn(s);
   const load = carriedLoad(s);
@@ -990,6 +1120,7 @@ function CharacterSheet({
             <Backpack size={14} /> {equippedItems.length.toString().padStart(2, "0")}
           </span>
         </div>
+        <TurnPanel sheet={s} limit={effortLimit} editable={editable} onPatch={patchSheet} />
         {equippedItems.length === 0 ? (
           <p className="equipment-empty">
             Nenhum equipamento em uso. Equipe armas e proteções pelas abas Combate e Inventário.
@@ -1511,6 +1642,70 @@ function CharacterSheet({
             )}
           </div>
           {tab === "inventario" && <InventoryStatus sheet={s} load={load} capacity={capacity} />}
+          {tab === "inventario" && (
+            <FilterChips
+              label="Seções do inventário"
+              value={invSection}
+              onChange={setInvSection}
+              className="sub-tabs"
+              options={sectionOptions.map((option) => ({
+                ...option,
+                count:
+                  option.value === "todos"
+                    ? tabItems.length
+                    : tabItems.filter((entry) => itemSection(entry) === option.value).length,
+              }))}
+            />
+          )}
+          {tab === "rituais" && (
+            <div className="ritual-filters">
+              <FilterChips
+                label="Círculo"
+                value={ritualCircle}
+                onChange={setRitualCircle}
+                options={[0, 1, 2, 3, 4].map((value) => ({
+                  value,
+                  label: value ? `${value}º` : "Todos",
+                  count: value
+                    ? tabItems.filter((entry) => entry.circle === value).length
+                    : tabItems.length,
+                }))}
+              />
+              <FilterChips
+                label="Elemento"
+                value={ritualElement}
+                onChange={setRitualElement}
+                className="elements"
+                options={elementOptions.map((value) => ({
+                  value,
+                  label: value || "Todos",
+                }))}
+              />
+            </div>
+          )}
+          {tab === "habilidades" && (
+            <>
+              <TrackPanel
+                sheet={s}
+                editable={editable}
+                onAdd={(entry) => {
+                  const { kind, ...rest } = entry;
+                  patchSheet({ items: [...s.items, blankItem(kind, rest)] });
+                  toast.success(`${entry.name} adicionado.`);
+                }}
+                onChooseTrack={() => setEdit(true)}
+              />
+              <FilterChips
+                label="Tipo de poder"
+                value={powerFilter}
+                onChange={setPowerFilter}
+                options={powerFilterOptions.map((option) => ({
+                  ...option,
+                  count: tabItems.filter((entry) => powerMatches(entry, option.value)).length,
+                }))}
+              />
+            </>
+          )}
           {tab === "rituais" && (
             <p
               className="ritual-dc"
@@ -1531,10 +1726,12 @@ function CharacterSheet({
             />
           ) : (
             <div className="sheet-items">
-              {s.items
-                .filter((i) => i.kind === tab)
-                .map((i) => (
-                  <article className="sheet-item" key={i.id}>
+              {orderedItems.map((i, index, list) => (
+                <Fragment key={i.id}>
+                  {tab === "rituais" && (index === 0 || list[index - 1]?.circle !== i.circle) && (
+                    <h3 className="item-group">{i.circle}º círculo</h3>
+                  )}
+                  <article className="sheet-item">
                     <div className="item-header">
                       <Button
                         variant="ghost"
@@ -1644,7 +1841,12 @@ function CharacterSheet({
                             size="sm"
                             className="item-use-button"
                             disabled={!editable || usingItem !== null || !canUseItem(s, i)}
-                            onClick={() => void doUseItem(i)}
+                            title={hasOnUse(i) ? describeOnUse(i.onUse) : undefined}
+                            onClick={() =>
+                              hasOnUse(i) && i.kind === "inventario"
+                                ? setUseTarget(i)
+                                : void doUseItem(i)
+                            }
                           >
                             {usingItem === i.id ? (
                               <LoaderCircle className="animate-spin" />
@@ -1856,8 +2058,9 @@ function CharacterSheet({
                       </div>
                     )}
                   </article>
-                ))}
-              {s.items.filter((i) => i.kind === tab).length === 0 && (
+                </Fragment>
+              ))}
+              {orderedItems.length === 0 && (
                 <div className="empty-items">
                   <EclipseMark size={35} strokeWidth={0.7} />
                   <p>Nenhum registro neste dossiê.</p>
@@ -1954,7 +2157,29 @@ function CharacterSheet({
                 { value: "Personalizada", label: "Classe personalizada" },
               ]}
             />
-            <Field label="Trilha" value={s.track} onChange={(track) => patchSheet({ track })} />
+            {classCatalog(s.className) ? (
+              <Choice
+                label="Trilha"
+                value={
+                  classCatalog(s.className)?.tracks.some((x) => x.name === s.track) || !s.track
+                    ? s.track
+                    : "__custom"
+                }
+                onChange={(track) => patchSheet({ track: track === "__custom" ? s.track : track })}
+                options={[
+                  { value: "", label: s.nex >= 10 ? "Escolha a trilha" : "Sem trilha (NEX 10%)" },
+                  ...(classCatalog(s.className)?.tracks ?? []).map((x) => ({
+                    value: x.name,
+                    label: x.status ? `${x.name} (${x.status})` : x.name,
+                  })),
+                  ...(s.track && !classCatalog(s.className)?.tracks.some((x) => x.name === s.track)
+                    ? [{ value: "__custom", label: `${s.track} (personalizada)` }]
+                    : []),
+                ]}
+              />
+            ) : (
+              <Field label="Trilha" value={s.track} onChange={(track) => patchSheet({ track })} />
+            )}
             <Choice
               label="NEX"
               value={String(s.nex)}
@@ -2413,6 +2638,67 @@ function CharacterSheet({
                   }))}
                 />
               )}
+              {item.kind === "inventario" && (
+                <Choice
+                  label="Seção do inventário"
+                  value={item.section}
+                  onChange={(v) =>
+                    setItem({
+                      ...item,
+                      section:
+                        v === "auto" ? "auto" : (itemSections.find((x) => x === v) ?? "auto"),
+                    })
+                  }
+                  options={[
+                    {
+                      value: "auto",
+                      label: `Automática (${sectionOptions.find((x) => x.value === itemSection({ ...item, section: "auto" }))?.label})`,
+                    },
+                    ...sectionOptions
+                      .filter((x) => x.value !== "todos")
+                      .map((x) => ({ value: x.value, label: x.label })),
+                  ]}
+                />
+              )}
+              {item.kind === "inventario" && (
+                <OnUseEditor value={item.onUse} onChange={(onUse) => setItem({ ...item, onUse })} />
+              )}
+              {(item.kind === "habilidades" || item.kind === "rituais") && (
+                <div className="grid grid-cols-[1fr_140px] items-end gap-3">
+                  <Choice
+                    label="Fica ativo no HUD (sustentado/concentração)"
+                    value={
+                      item.sustained
+                        ? "sim"
+                        : item.kind === "rituais" && isSustained(item)
+                          ? "auto"
+                          : "nao"
+                    }
+                    onChange={(v) => setItem({ ...item, sustained: v === "sim" })}
+                    options={[
+                      {
+                        value: "nao",
+                        label: item.kind === "rituais" ? "Pela duração (sustentada)" : "Não",
+                      },
+                      ...(item.kind === "rituais" && isSustained(item)
+                        ? [{ value: "auto", label: "Sim: duração sustentada (1 PE/turno)" }]
+                        : []),
+                      { value: "sim", label: "Sim, com o custo por turno ao lado" },
+                    ]}
+                  />
+                  <Field
+                    label="PE por turno"
+                    type="number"
+                    value={item.upkeep}
+                    onChange={(v) =>
+                      setItem({
+                        ...item,
+                        upkeep: Math.max(0, Math.min(20, Math.round(Number(v)) || 0)),
+                      })
+                    }
+                  />
+                </div>
+              )}
               {(item.kind === "combate" || item.kind === "inventario") && (
                 <>
                   <AttachmentPicker
@@ -2850,6 +3136,13 @@ function CharacterSheet({
           </Button>
         </DialogContent>
       </Dialog>
+      <UseItemDialog
+        item={useTarget}
+        self={{ id: ch.id, name: ch.name }}
+        targets={useTargets}
+        onClose={() => setUseTarget(null)}
+        onUse={(targetId) => useTarget && void doConsume(useTarget, targetId)}
+      />
       <BookCatalogDialog
         open={bookOpen}
         onOpenChange={setBookOpen}

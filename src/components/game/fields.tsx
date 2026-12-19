@@ -1,5 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { Input } from "@/components/ui/input";
+import { Eye, EyeOff } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -69,6 +70,13 @@ export function Field({
           disabled={disabled}
           onValueChange={onChange}
         />
+      ) : type === "password" ? (
+        <PasswordInput
+          label={label}
+          value={String(value)}
+          disabled={disabled}
+          onChange={onChange}
+        />
       ) : (
         <Input
           aria-label={label}
@@ -79,6 +87,43 @@ export function Field({
         />
       )}
     </label>
+  );
+}
+/** Campo de senha com o "olhinho" para mostrar ou esconder o que foi digitado. */
+function PasswordInput({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <span className="password-field">
+      <Input
+        aria-label={label}
+        value={value}
+        type={visible ? "text" : "password"}
+        autoComplete={/nova/i.test(label) ? "new-password" : "current-password"}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <button
+        type="button"
+        className="password-eye"
+        aria-label={visible ? "Esconder senha" : "Mostrar senha"}
+        aria-pressed={visible}
+        title={visible ? "Esconder senha" : "Mostrar senha"}
+        disabled={disabled}
+        onClick={() => setVisible((v) => !v)}
+      >
+        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+    </span>
   );
 }
 /** O Select não aceita item com valor vazio; "" vira este marcador só dentro do componente. */

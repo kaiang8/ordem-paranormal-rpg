@@ -43,6 +43,46 @@ export const attachmentSchema = z.object({
   type: z.enum(["image", "pdf"]),
 });
 export type Attachment = z.infer<typeof attachmentSchema>;
+export const conditionEffectSchema = z.object({
+  /** dados: ±d20 nos testes do atributo; testes: bônus fixo em todos os testes;
+   *  pericia: bônus fixo numa perícia; defesa e deslocamento: valor somado. */
+  type: z.enum(["dados", "testes", "pericia", "defesa", "deslocamento"]),
+  target: z.string().max(60).default(""),
+  value: integer.min(-99).max(99),
+});
+export type ConditionEffect = z.infer<typeof conditionEffectSchema>;
+export const conditionEffectsSchema = z.array(conditionEffectSchema).max(20).default([]);
+/** O que um item faz ao ser usado: recupera um recurso (ou dá pontos temporários) e/ou dá efeitos. */
+export const onUseSchema = z
+  .object({
+    resource: z.enum(["", "life", "sanity", "effort"]).default(""),
+    /** Quantidade: número ou dados (ex.: 2d8+2). */
+    amount: z.string().max(60).default(""),
+    /** Pontos temporários (acima do máximo, somem no fim da cena) em vez de recuperar. */
+    temporary: z.boolean().default(false),
+    effects: conditionEffectsSchema,
+    /** Duração dos efeitos (texto livre, ex.: "1d4 rodadas", "cena"). */
+    duration: z.string().max(60).default(""),
+  })
+  .default({ resource: "", amount: "", temporary: false, effects: [], duration: "" });
+export type OnUse = z.infer<typeof onUseSchema>;
+export const itemSections = [
+  "protecao",
+  "equipamento",
+  "consumivel",
+  "municao",
+  "documento",
+  "outro",
+] as const;
+export type ItemSection = (typeof itemSections)[number];
+export const sectionLabels: Record<ItemSection, string> = {
+  protecao: "Proteções",
+  equipamento: "Equipamentos",
+  consumivel: "Consumíveis",
+  municao: "Munição",
+  documento: "Documentos",
+  outro: "Outros",
+};
 const itemFields = z.object({
   id: z.string(),
   name: z.string().min(1).max(120),
@@ -96,6 +136,14 @@ const itemFields = z.object({
   trueCost: integer.min(0).max(99).default(0),
   discentText: z.string().max(3000).default(""),
   trueText: z.string().max(3000).default(""),
+  /** Sub-aba do inventário ("auto" = pelo tipo do item). */
+  section: z.enum(["auto", ...itemSections]).default("auto"),
+  onUse: onUseSchema,
+  /** Fica no HUD enquanto ativo (sustentado ou concentração), cobrando PE no início de cada turno. */
+  sustained: z.boolean().default(false),
+  upkeep: integer.min(0).max(20).default(1),
+  /** De onde veio no catálogo (classe, trilha, paranormal, origem, geral, versatilidade). */
+  source: z.string().max(40).default(""),
 });
 /** Fichas antigas guardavam o crítico como texto ("19 / x3"); converte quando ainda não há margem. */
 function legacyCritical(raw: unknown) {
@@ -166,6 +214,31 @@ export const sheetSchema = z.object({
   maddening: integer.min(0).max(9).default(0),
   /** Bônus na DT dos rituais. */
   ritualDcBonus: integer.min(-99).max(99).default(0),
+  /** Pontos temporários (acima do máximo; somem no fim da cena). */
+  tempPoints: z
+    .object({
+      life: integer.min(0).max(999),
+      sanity: integer.min(0).max(999),
+      effort: integer.min(0).max(999),
+    })
+    .default({ life: 0, sanity: 0, effort: 0 }),
+  /** Efeitos ativos no HUD: sustentados/concentração (cobram PE por turno) e bônus temporários. */
+  activeEffects: z
+    .array(
+      z.object({
+        id: z.string().max(80),
+        name: z.string().max(120),
+        kind: z.enum(["sustentado", "temporario"]),
+        upkeep: integer.min(0).max(20).default(0),
+        effects: conditionEffectsSchema,
+        duration: z.string().max(60).default(""),
+        source: z.string().max(120).default(""),
+      }),
+    )
+    .max(30)
+    .default([]),
+  /** PE gastos no turno atual (para o limite de PE por turno). */
+  turnSpent: integer.min(0).max(999).default(0),
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
@@ -389,7 +462,10 @@ export function recalculateResources(sheet: Sheet): Sheet["resources"] {
 export function applyAutomaticResources(sheet: Sheet): Sheet {
   return sheet.autoResources ? { ...sheet, resources: recalculateResources(sheet) } : sheet;
 }
-export type MergeBase = Pick<Sheet, "resources" | "items" | "offers" | "notices">;
+export type MergeBase = Pick<
+  Sheet,
+  "resources" | "items" | "offers" | "notices" | "activeEffects" | "tempPoints"
+>;
 /**
  * Junção em três vias de listas com id: o que o dono mudou desde a versão que conhecia vale;
  * o que outra pessoa (mestre, colega, servidor) incluiu ou removeu nesse meio-tempo também vale.
@@ -438,6 +514,21 @@ export function mergeOwnerSheet(incoming: Sheet, base: MergeBase, stored: MergeB
     items: mergeById(base.items, incoming.items, stored.items),
     offers: mergeById(base.offers, incoming.offers, stored.offers),
     notices: mergeById(base.notices, incoming.notices, stored.notices),
+    activeEffects: mergeById(base.activeEffects, incoming.activeEffects, stored.activeEffects),
+    tempPoints: {
+      life:
+        incoming.tempPoints.life !== base.tempPoints.life
+          ? incoming.tempPoints.life
+          : stored.tempPoints.life,
+      sanity:
+        incoming.tempPoints.sanity !== base.tempPoints.sanity
+          ? incoming.tempPoints.sanity
+          : stored.tempPoints.sanity,
+      effort:
+        incoming.tempPoints.effort !== base.tempPoints.effort
+          ? incoming.tempPoints.effort
+          : stored.tempPoints.effort,
+    },
   };
 }
 export function effectiveAttribute(sheet: Sheet, attribute: Attribute) {
@@ -716,6 +807,9 @@ export function newSheet(): Sheet {
     dying: 0,
     maddening: 0,
     ritualDcBonus: 0,
+    tempPoints: { life: 0, sanity: 0, effort: 0 },
+    activeEffects: [],
+    turnSpent: 0,
     movement: 9,
     portrait: "",
     notes: "",
@@ -907,15 +1001,7 @@ export function metadata(title: string, description: string, image?: string) {
 }
 
 // ---------- Condições ----------
-export const conditionEffectSchema = z.object({
-  /** dados: ±d20 nos testes do atributo; testes: bônus fixo em todos os testes;
-   *  pericia: bônus fixo numa perícia; defesa e deslocamento: valor somado. */
-  type: z.enum(["dados", "testes", "pericia", "defesa", "deslocamento"]),
-  target: z.string().max(60).default(""),
-  value: integer.min(-99).max(99),
-});
-export type ConditionEffect = z.infer<typeof conditionEffectSchema>;
-export const conditionEffectsSchema = z.array(conditionEffectSchema).max(20).default([]);
+
 export const conditionInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().max(4000).default(""),
@@ -1073,4 +1159,87 @@ export type Combatant = {
 /** Ordem de iniciativa: maior primeiro; empate mantém a ordem em que entraram. */
 export function initiativeOrder<T extends Pick<Combatant, "initiative" | "position">>(list: T[]) {
   return [...list].sort((a, b) => b.initiative - a.initiative || a.position - b.position);
+}
+
+// ---------- Organização da ficha ----------
+/** Sub-aba do inventário: a escolhida ou a deduzida pelo tipo. */
+export function itemSection(item: Item): ItemSection {
+  if (item.section !== "auto") return item.section;
+  if (item.itemType === "document") return "documento";
+  if (item.itemType === "consumable") return "consumivel";
+  if (
+    item.itemType === "equipment" &&
+    (item.defenseBonus > 0 || Object.keys(item.resistances).length)
+  )
+    return "protecao";
+  return "equipamento";
+}
+/** Ritual ou poder que fica ativo cobrando PE (duração sustentada). */
+export function isSustained(item: Item) {
+  return item.sustained || (item.kind === "rituais" && /sustentad/i.test(item.duration));
+}
+/** Tem algo a fazer ao usar (recuperar recurso ou dar efeitos)? */
+export function hasOnUse(item: Item) {
+  return (!!item.onUse.resource && !!item.onUse.amount.trim()) || item.onUse.effects.length > 0;
+}
+/** Modificadores das condições aplicadas pelo mestre + efeitos ativos da própria ficha. */
+export function sheetModifiers(
+  sheet: Pick<Sheet, "activeEffects">,
+  applied: Pick<AppliedCondition, "snapshot">[],
+) {
+  return conditionModifiers([
+    ...applied,
+    ...sheet.activeEffects.map((effect) => ({
+      snapshot: { name: effect.name, description: "", effects: effect.effects },
+    })),
+  ]);
+}
+export function describeOnUse(onUse: OnUse) {
+  const names = { life: "PV", sanity: "SAN", effort: "PE" } as const;
+  const parts = [
+    onUse.resource && onUse.amount
+      ? `${onUse.temporary ? "+" : "Recupera "}${onUse.amount} ${names[onUse.resource]}${onUse.temporary ? " temporários" : ""}`
+      : "",
+    onUse.effects.length
+      ? `${onUse.effects.map(describeEffect).join(", ")}${onUse.duration ? ` por ${onUse.duration}` : ""}`
+      : "",
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+/** Aplica o "ao usar" de um item numa ficha (o valor dos dados já rolado). */
+export function applyOnUse(
+  sheet: Sheet,
+  item: Pick<Item, "name" | "onUse">,
+  amount: number,
+): Sheet {
+  const next: Sheet = { ...sheet };
+  const key = item.onUse.resource;
+  if (key && amount > 0) {
+    if (item.onUse.temporary)
+      next.tempPoints = {
+        ...sheet.tempPoints,
+        [key]: Math.min(999, sheet.tempPoints[key] + amount),
+      };
+    else {
+      const resource = sheet.resources[key];
+      next.resources = {
+        ...sheet.resources,
+        [key]: { ...resource, current: Math.min(resource.max, resource.current + amount) },
+      };
+    }
+  }
+  if (item.onUse.effects.length)
+    next.activeEffects = [
+      ...sheet.activeEffects,
+      {
+        id: crypto.randomUUID(),
+        name: item.name,
+        kind: "temporario" as const,
+        upkeep: 0,
+        effects: item.onUse.effects,
+        duration: item.onUse.duration,
+        source: "item",
+      },
+    ].slice(-30);
+  return next;
 }

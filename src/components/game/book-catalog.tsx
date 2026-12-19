@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@ export type BookEntry = {
   muted?: boolean;
   /** Só para consulta (sem botão Adicionar), como modificações. */
   readOnly?: boolean;
+  /** Etiquetas para filtrar (ex.: elementos dos rituais). */
+  tags?: string[];
 };
 
 /** Lista pesquisável de entradas do livro; "Adicionar" cria o item na ficha. */
@@ -44,6 +46,15 @@ export function BookCatalogDialog({
 }) {
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [tag, setTag] = useState("");
+  // Cada abertura começa limpa (a busca de um catálogo não vaza para o outro).
+  useEffect(() => {
+    if (!open) return;
+    setSearch("");
+    setTag("");
+    setExpanded(null);
+  }, [open, title]);
+  const tags = useMemo(() => [...new Set(entries.flatMap((entry) => entry.tags ?? []))], [entries]);
   const groups = useMemo(() => {
     const term = search
       .trim()
@@ -59,10 +70,11 @@ export function BookCatalogDialog({
     for (const entry of entries) {
       if (term && !plain(`${entry.name} ${entry.meta ?? ""} ${entry.group}`).includes(term))
         continue;
+      if (tag && !(entry.tags ?? []).includes(tag)) continue;
       map.set(entry.group, [...(map.get(entry.group) ?? []), entry]);
     }
     return [...map.entries()];
-  }, [entries, search]);
+  }, [entries, search, tag]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="editor-modal library-modal wide">
@@ -78,6 +90,21 @@ export function BookCatalogDialog({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        {tags.length > 1 && (
+          <div className="filter-chips" role="group" aria-label="Filtrar">
+            {["", ...tags].map((value) => (
+              <button
+                key={value || "todos"}
+                type="button"
+                className={tag === value ? "active" : ""}
+                aria-pressed={tag === value}
+                onClick={() => setTag(value)}
+              >
+                {value || "Todos"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="library-list book-list">
           {groups.length === 0 && (
             <p className="text-muted-foreground text-sm p-3">Nada encontrado.</p>
