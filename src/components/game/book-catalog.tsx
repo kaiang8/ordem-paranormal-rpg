@@ -113,7 +113,13 @@ export function BookCatalogDialog({
             <section key={group}>
               <h3 className="book-group">{group}</h3>
               {list.map((entry) => {
-                const has = owned.has(entry.name);
+                // Poderes com o mesmo nome em listas diferentes (ex.: Resoluto de classe e o
+                // paranormal) só contam como "na ficha" se vieram da mesma origem.
+                const has =
+                  entry.item.source &&
+                  entries.some((other) => other !== entry && other.name === entry.name)
+                    ? owned.has(`${entry.name}|${entry.item.source}`)
+                    : owned.has(entry.name);
                 const open = expanded === entry.key;
                 return (
                   <div

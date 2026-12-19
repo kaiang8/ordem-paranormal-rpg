@@ -150,6 +150,7 @@ import {
   ritualDc,
   versionCosts,
   canPay,
+  payCosts,
   skillTraits,
   damageTypes,
   ritualElements,
@@ -392,6 +393,20 @@ function CharacterSheet({
       },
     });
   }
+  /** Dano/gasto pelos botões −1/−5: consome primeiro os pontos temporários. */
+  function lose(key: "life" | "sanity" | "effort", amount: number) {
+    const paid = payCosts(ch.sheet, { life: 0, sanity: 0, effort: 0, [key]: amount });
+    patchSheet({
+      tempPoints: paid.tempPoints,
+      resources: {
+        ...ch.sheet.resources,
+        [key]: {
+          ...paid.resources[key],
+          current: clampResource(paid.resources[key].current, paid.resources[key].max),
+        },
+      },
+    });
+  }
   async function goBack() {
     try {
       if (!example && JSON.stringify(ch) !== baseline.current) await persist(ch);
@@ -599,25 +614,7 @@ function CharacterSheet({
       setCh((prev) => ({
         ...prev,
         sheet:
-          version === "normal"
-            ? consumeItem(prev.sheet, target.id)
-            : {
-                ...prev.sheet,
-                resources: {
-                  life: {
-                    ...prev.sheet.resources.life,
-                    current: prev.sheet.resources.life.current - costs.life,
-                  },
-                  sanity: {
-                    ...prev.sheet.resources.sanity,
-                    current: prev.sheet.resources.sanity.current - costs.sanity,
-                  },
-                  effort: {
-                    ...prev.sheet.resources.effort,
-                    current: prev.sheet.resources.effort.current - costs.effort,
-                  },
-                },
-              },
+          version === "normal" ? consumeItem(prev.sheet, target.id) : payCosts(prev.sheet, costs),
       }));
       setExampleUses((prev) => [
         {
@@ -1344,6 +1341,12 @@ function CharacterSheet({
                   </span>
                   <span>
                     {s.resources[key].current} <small>/ {s.resources[key].max}</small>
+                    {s.tempPoints[key] > 0 && (
+                      <small className="temp-points" title="Pontos temporários: gastos primeiro">
+                        {" "}
+                        +{s.tempPoints[key]} temp
+                      </small>
+                    )}
                   </span>
                 </div>
                 <div className="resource-bar">
@@ -1361,7 +1364,7 @@ function CharacterSheet({
                       title={`${label} ${step}`}
                       aria-label={`${label} ${step}`}
                       disabled={!resourceEditable}
-                      onClick={() => resource(key, s.resources[key].current + step)}
+                      onClick={() => lose(key, -step)}
                     >
                       {step === -5 ? "−5" : "−1"}
                     </Button>
@@ -3173,7 +3176,13 @@ function CharacterSheet({
                   ? equipmentEntries(tab)
                   : []
         }
-        owned={new Set(s.items.map((entry) => entry.name))}
+        owned={
+          new Set(
+            s.items.flatMap((entry) =>
+              entry.source ? [entry.name, `${entry.name}|${entry.source}`] : [entry.name],
+            ),
+          )
+        }
         onAdd={addFromBook}
         header={
           tab !== "habilidades" ? undefined : classCatalog(s.className) ? (

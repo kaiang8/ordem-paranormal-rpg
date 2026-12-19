@@ -546,30 +546,14 @@ export function itemCosts(item: Pick<Item, "cost" | "sanityCost" | "lifeCost">):
 export function canUseItem(sheet: Sheet, item: Item) {
   if (!isUsableItem(item)) return false;
   if (item.itemType === "consumable" && item.quantity < 1) return false;
-  const costs = itemCosts(item);
-  return (
-    sheet.resources.life.current >= costs.life &&
-    sheet.resources.sanity.current >= costs.sanity &&
-    sheet.resources.effort.current >= costs.effort
-  );
+  return canPay(sheet, itemCosts(item));
 }
 export function consumeItem(sheet: Sheet, itemId: string): Sheet {
   const item = sheet.items.find((candidate) => candidate.id === itemId);
   if (!item || !canUseItem(sheet, item)) throw new Error("Este registro não pode ser usado agora.");
   const costs = itemCosts(item);
   return {
-    ...sheet,
-    resources: {
-      life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
-      sanity: {
-        ...sheet.resources.sanity,
-        current: sheet.resources.sanity.current - costs.sanity,
-      },
-      effort: {
-        ...sheet.resources.effort,
-        current: sheet.resources.effort.current - costs.effort,
-      },
-    },
+    ...payCosts(sheet, costs),
     items: sheet.items.map((candidate) =>
       candidate.id === itemId && candidate.itemType === "consumable"
         ? { ...candidate, quantity: candidate.quantity - 1 }
@@ -706,12 +690,27 @@ export function defensiveReactions(sheet: Sheet) {
 export function ritualDc(sheet: Sheet) {
   return 10 + effortLimitPerTurn(sheet) + effectiveAttribute(sheet, "PRE") + sheet.ritualDcBonus;
 }
-export function canPay(sheet: Pick<Sheet, "resources">, costs: ResourceCosts) {
-  return (
-    sheet.resources.life.current >= costs.life &&
-    sheet.resources.sanity.current >= costs.sanity &&
-    sheet.resources.effort.current >= costs.effort
+/** Pode pagar? Os pontos temporários contam junto com os atuais. */
+export function canPay(sheet: Pick<Sheet, "resources" | "tempPoints">, costs: ResourceCosts) {
+  return resourceKeys.every(
+    (key) => sheet.resources[key].current + (sheet.tempPoints?.[key] ?? 0) >= costs[key],
   );
+}
+/** Tira PV/SAN/PE gastando primeiro os pontos temporários (como dano em PV temporários). */
+export function payCosts<T extends Pick<Sheet, "resources" | "tempPoints">>(
+  sheet: T,
+  costs: ResourceCosts,
+): T {
+  const resources = { ...sheet.resources };
+  const tempPoints = { ...sheet.tempPoints };
+  for (const key of resourceKeys) {
+    const amount = Math.max(0, costs[key]);
+    if (!amount) continue;
+    const fromTemp = Math.min(tempPoints[key] ?? 0, amount);
+    tempPoints[key] = (tempPoints[key] ?? 0) - fromTemp;
+    resources[key] = { ...resources[key], current: resources[key].current - (amount - fromTemp) };
+  }
+  return { ...sheet, resources, tempPoints };
 }
 export type RitualVersion = "normal" | "discente" | "verdadeiro";
 export function versionCosts(item: Item, version: RitualVersion): ResourceCosts {

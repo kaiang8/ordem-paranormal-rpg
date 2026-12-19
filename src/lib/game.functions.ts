@@ -12,6 +12,7 @@ import {
   itemSchema,
   versionCosts,
   canPay,
+  payCosts,
   applyOnUse,
   itemCosts,
   creatureDataSchema,
@@ -288,20 +289,7 @@ export const useRitualVersion = createServerFn({ method: "POST" })
       const costs = versionCosts(item, data.version);
       if (!canPay(sheet, costs)) throw new Error("PV, sanidade ou PE insuficientes para este uso.");
       state.used = { item, costs };
-      return {
-        ...sheet,
-        resources: {
-          life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
-          sanity: {
-            ...sheet.resources.sanity,
-            current: sheet.resources.sanity.current - costs.sanity,
-          },
-          effort: {
-            ...sheet.resources.effort,
-            current: sheet.resources.effort.current - costs.effort,
-          },
-        },
-      };
+      return payCosts(sheet, costs);
     });
     const used = state.used;
     if (!saved || !used) throw new Error("Ficha não encontrada.");
@@ -1618,6 +1606,7 @@ export const useConsumable = createServerFn({ method: "POST" })
           : 0;
       state.item = item;
       state.amount = amount;
+      const paid = payCosts(sheet, costs);
       let next: Sheet = {
         ...sheet,
         items: sheet.items.map((entry) =>
@@ -1625,17 +1614,8 @@ export const useConsumable = createServerFn({ method: "POST" })
             ? { ...entry, quantity: Math.max(0, entry.quantity - 1) }
             : entry,
         ),
-        resources: {
-          life: { ...sheet.resources.life, current: sheet.resources.life.current - costs.life },
-          sanity: {
-            ...sheet.resources.sanity,
-            current: sheet.resources.sanity.current - costs.sanity,
-          },
-          effort: {
-            ...sheet.resources.effort,
-            current: sheet.resources.effort.current - costs.effort,
-          },
-        },
+        resources: paid.resources,
+        tempPoints: paid.tempPoints,
         turnSpent: Math.min(999, sheet.turnSpent + costs.effort),
       };
       if (!targetRow) next = applyOnUse(next, item, amount);

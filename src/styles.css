@@ -4797,3 +4797,7 @@ h1,
 .password-eye:hover {
   color: var(--foreground);
 }
+.temp-points {
+  color: var(--primary);
+  font-size: 11px;
+}

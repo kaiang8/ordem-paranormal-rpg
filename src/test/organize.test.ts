@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyOnUse,
+  canPay,
+  payCosts,
   blankItem,
   hasOnUse,
   isSustained,
@@ -91,5 +93,17 @@ describe("organização da ficha", () => {
     const mine = { ...base, tempPoints: { life: 3, sanity: 0, effort: 0 } };
     const merged = mergeOwnerSheet(mine, base, base);
     expect(merged.tempPoints.life).toBe(3);
+  });
+
+  it("pontos temporários são gastos primeiro e contam para pagar", () => {
+    const base = { ...sheet(), tempPoints: { life: 0, sanity: 0, effort: 4 } };
+    base.resources.effort = { current: 1, max: 10 };
+    expect(canPay(base, { life: 0, sanity: 0, effort: 5 })).toBe(true);
+    const paid = payCosts(base, { life: 0, sanity: 0, effort: 3 });
+    expect(paid.tempPoints.effort).toBe(1);
+    expect(paid.resources.effort.current).toBe(1);
+    const more = payCosts(paid, { life: 0, sanity: 0, effort: 2 });
+    expect(more.tempPoints.effort).toBe(0);
+    expect(more.resources.effort.current).toBe(0);
   });
 });

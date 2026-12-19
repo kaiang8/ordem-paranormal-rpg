@@ -1633,7 +1633,7 @@ export const homebrewEquipment: CatalogItem[] = [
     name: "Alarme de movimento",
     group: "Homebrew · acessórios",
     description:
-      "Este pequeno objeto de fácil aquisição pode ser controlado por um dispositivo móvel específico ou um aplicativo de celular. Você pode gastar uma ação completa para posicionar e ativar o alarme; após isso, sempre que houver movimento significativo em um cone de 30m para onde ele foi apontado, ele irá sinalizar o dispositivo de controle. Ao acionar o alarme você pode regular sua sensibilidade ao movimento (como padrão, ele é acionado sempre que um ser Pequeno ou maior se move na área). A sinalização pode GERAL ser discreta, apenas no dispositivo, ou barulhenta, acionando um alarme sonoro alto e agudo.",
+      "Este pequeno objeto de fácil aquisição pode ser controlado por um dispositivo móvel específico ou um aplicativo de celular. Você pode gastar uma ação completa para posicionar e ativar o alarme; após isso, sempre que houver movimento significativo em um cone de 30m para onde ele foi apontado, ele irá sinalizar o dispositivo de controle. Ao acionar o alarme você pode regular sua sensibilidade ao movimento (como padrão, ele é acionado sempre que um ser Pequeno ou maior se move na área). A sinalização pode ser discreta, apenas no dispositivo, ou barulhenta, acionando um alarme sonoro alto e agudo.",
     item: {
       kind: "inventario",
       itemType: "common",
@@ -1641,7 +1641,7 @@ export const homebrewEquipment: CatalogItem[] = [
       category: 0,
       weight: 1,
       description:
-        "Este pequeno objeto de fácil aquisição pode ser controlado por um dispositivo móvel específico ou um aplicativo de celular. Você pode gastar uma ação completa para posicionar e ativar o alarme; após isso, sempre que houver movimento significativo em um cone de 30m para onde ele foi apontado, ele irá sinalizar o dispositivo de controle. Ao acionar o alarme você pode regular sua sensibilidade ao movimento (como padrão, ele é acionado sempre que um ser Pequeno ou maior se move na área). A sinalização pode GERAL ser discreta, apenas no dispositivo, ou barulhenta, acionando um alarme sonoro alto e agudo.",
+        "Este pequeno objeto de fácil aquisição pode ser controlado por um dispositivo móvel específico ou um aplicativo de celular. Você pode gastar uma ação completa para posicionar e ativar o alarme; após isso, sempre que houver movimento significativo em um cone de 30m para onde ele foi apontado, ele irá sinalizar o dispositivo de controle. Ao acionar o alarme você pode regular sua sensibilidade ao movimento (como padrão, ele é acionado sempre que um ser Pequeno ou maior se move na área). A sinalização pode ser discreta, apenas no dispositivo, ou barulhenta, acionando um alarme sonoro alto e agudo.",
     },
   },
   {
@@ -1723,7 +1723,7 @@ export const homebrewEquipment: CatalogItem[] = [
     name: "Manual operacional",
     group: "Homebrew · acessórios",
     description:
-      "Um livro com lições práticas sobre um assunto. Existe um manual operacional para cada perícia; gastar uma ação de interlúdio lendo um manual permite que você use essa perícia como se fosse treinado nela até o próximo interlúdio. Um manual operacional GERAL aprimorado (veja OPRPG, p. 64) também fornece +5 na perícia.Você só pode receber o benefício de um manual operacional por vez.",
+      "Um livro com lições práticas sobre um assunto. Existe um manual operacional para cada perícia; gastar uma ação de interlúdio lendo um manual permite que você use essa perícia como se fosse treinado nela até o próximo interlúdio. Um manual operacional aprimorado (veja OPRPG, p. 64) também fornece +5 na perícia.Você só pode receber o benefício de um manual operacional por vez.",
     item: {
       kind: "inventario",
       itemType: "common",
@@ -1731,7 +1731,7 @@ export const homebrewEquipment: CatalogItem[] = [
       category: 1,
       weight: 1,
       description:
-        "Um livro com lições práticas sobre um assunto. Existe um manual operacional para cada perícia; gastar uma ação de interlúdio lendo um manual permite que você use essa perícia como se fosse treinado nela até o próximo interlúdio. Um manual operacional GERAL aprimorado (veja OPRPG, p. 64) também fornece +5 na perícia.Você só pode receber o benefício de um manual operacional por vez.",
+        "Um livro com lições práticas sobre um assunto. Existe um manual operacional para cada perícia; gastar uma ação de interlúdio lendo um manual permite que você use essa perícia como se fosse treinado nela até o próximo interlúdio. Um manual operacional aprimorado (veja OPRPG, p. 64) também fornece +5 na perícia.Você só pode receber o benefício de um manual operacional por vez.",
     },
   },
   {
@@ -1888,7 +1888,7 @@ export const homebrewEquipment: CatalogItem[] = [
     name: "Cartucheira",
     group: "Homebrew · itens operacionais",
     description:
-      "Um cinto com bolsos para carregar munições variadas. Ele não ocupa nenhum espaço e aumenta a sua capacidade de carga em 2 espaços, mas apenas para munições. Além disso, uma vez por rodada você pode recarregar uma arma como ação livre. GERAL",
+      "Um cinto com bolsos para carregar munições variadas. Ele não ocupa nenhum espaço e aumenta a sua capacidade de carga em 2 espaços, mas apenas para munições. Além disso, uma vez por rodada você pode recarregar uma arma como ação livre.",
     item: {
       kind: "inventario",
       itemType: "common",
@@ -1896,7 +1896,7 @@ export const homebrewEquipment: CatalogItem[] = [
       category: 1,
       weight: 0,
       description:
-        "Um cinto com bolsos para carregar munições variadas. Ele não ocupa nenhum espaço e aumenta a sua capacidade de carga em 2 espaços, mas apenas para munições. Além disso, uma vez por rodada você pode recarregar uma arma como ação livre. GERAL",
+        "Um cinto com bolsos para carregar munições variadas. Ele não ocupa nenhum espaço e aumenta a sua capacidade de carga em 2 espaços, mas apenas para munições. Além disso, uma vez por rodada você pode recarregar uma arma como ação livre.",
     },
   },
   {
@@ -1978,7 +1978,7 @@ export const homebrewEquipment: CatalogItem[] = [
     name: "Isqueiro",
     group: "Homebrew · itens operacionais",
     description:
-      "Existem isqueiros de vários GERAL tipos, desde os sofisticados de metal até os descartáveis de plástico. Todos seguem o mesmo princípio; você pode gastar uma ação de movimento para produzir uma pequena chama. Além de incendiar objetos inflamáveis, emite luz em um raio de 3m.",
+      "Existem isqueiros de vários tipos, desde os sofisticados de metal até os descartáveis de plástico. Todos seguem o mesmo princípio; você pode gastar uma ação de movimento para produzir uma pequena chama. Além de incendiar objetos inflamáveis, emite luz em um raio de 3m.",
     item: {
       kind: "inventario",
       itemType: "common",
@@ -1986,7 +1986,7 @@ export const homebrewEquipment: CatalogItem[] = [
       category: 0,
       weight: 0.5,
       description:
-        "Existem isqueiros de vários GERAL tipos, desde os sofisticados de metal até os descartáveis de plástico. Todos seguem o mesmo princípio; você pode gastar uma ação de movimento para produzir uma pequena chama. Além de incendiar objetos inflamáveis, emite luz em um raio de 3m.",
+        "Existem isqueiros de vários tipos, desde os sofisticados de metal até os descartáveis de plástico. Todos seguem o mesmo princípio; você pode gastar uma ação de movimento para produzir uma pequena chama. Além de incendiar objetos inflamáveis, emite luz em um raio de 3m.",
     },
   },
   {
@@ -2139,7 +2139,7 @@ export const homebrewEquipment: CatalogItem[] = [
     name: "Soqueira",
     group: "Homebrew · itens operacionais",
     description:
-      "Esta peça de metal e usada entre os dedos e permite socos mais perigosos — fornece +1 em rolagens de dano desarmado. Uma soqueira pode receber modificações de armas corpo a corpo e aplica os efeitos de suas modificações em seus ataques desarmados. GERAL",
+      "Esta peça de metal e usada entre os dedos e permite socos mais perigosos — fornece +1 em rolagens de dano desarmado. Uma soqueira pode receber modificações de armas corpo a corpo e aplica os efeitos de suas modificações em seus ataques desarmados.",
     item: {
       kind: "inventario",
       itemType: "common",
@@ -2147,7 +2147,7 @@ export const homebrewEquipment: CatalogItem[] = [
       category: 0,
       weight: 1,
       description:
-        "Esta peça de metal e usada entre os dedos e permite socos mais perigosos — fornece +1 em rolagens de dano desarmado. Uma soqueira pode receber modificações de armas corpo a corpo e aplica os efeitos de suas modificações em seus ataques desarmados. GERAL",
+        "Esta peça de metal e usada entre os dedos e permite socos mais perigosos — fornece +1 em rolagens de dano desarmado. Uma soqueira pode receber modificações de armas corpo a corpo e aplica os efeitos de suas modificações em seus ataques desarmados.",
     },
   },
   {
@@ -2308,14 +2308,14 @@ export const homebrewEquipment: CatalogItem[] = [
   {
     name: "Antitérmico",
     group: "Homebrew · medicamentos",
-    description: "Reduz reações febris GERAL",
+    description: "Reduz reações febris",
     item: {
       kind: "inventario",
       itemType: "consumable",
       name: "Antitérmico",
       category: 1,
       weight: 0.5,
-      description: "Reduz reações febris GERAL",
+      description: "Reduz reações febris",
       quantity: 1,
     },
   },
@@ -2411,7 +2411,7 @@ export const homebrewModifications: Record<string, string> = {
   "Arma · Acorrentada":
     "O cabo da arma é modificado para poder ser presa a correntes e essas à você, assim podendo fazer ataques em alcance até 6m com uma arma corpo a corpo. Lançar uma arma faz com que você não some sua For ou Agi no dano. Puxar uma arma que tenha arremessado é uma ação livre.",
   "Arma · Calibre Grosso":
-    "A arma é modificada para disparar munição de maior calibre, aumentando seu dano em mais um dado do mesmo tipo. Por exemplo, um revolver de calibre grosso causa 3d6 pontos de dano, enquanto um fuzil de precisão causa 3d10. Armas com esta modificação precisam usar munição específica de calibre grosso. Munição de calibre grosso possui o mesmo custo em categoria de DE ARMA munição normal, mas não pode ser usada em armas normais.",
+    "A arma é modificada para disparar munição de maior calibre, aumentando seu dano em mais um dado do mesmo tipo. Por exemplo, um revolver de calibre grosso causa 3d6 pontos de dano, enquanto um fuzil de precisão causa 3d10. Armas com esta modificação precisam usar munição específica de calibre grosso. Munição de calibre grosso possui o mesmo custo em categoria de munição normal, mas não pode ser usada em armas normais.",
   "Arma · Certeira":
     "Fabricada para ser mais precisa e balanceada, a arma fornece +5 nos testes de ataque.",
   "Arma · Cano alongado":
@@ -2429,7 +2429,7 @@ export const homebrewModifications: Record<string, string> = {
   "Arma · Dizimadora":
     "Uma modificação da que a torna muito mais letal, podendo criar nela uma serra dentada, uma fenda, uma afiação especial ou um segundo gume. Esta modificação só pode ser colocada em armas corpo-a-corpo, armas arremessáveis ou Flechas. O multiplicador de crítico da arma aumenta em +1.",
   "Arma · Divergente":
-    "Sua arma é modificada para fazer disparos duplos em arcos e bestas. Essa modificação adiciona um suporte na corda, onde é possível posicionar duas flechas simultaneamente, no entanto prejudicando levemente a precisão, DE ARMA fazendo com que disparos duplos tenham -1d20 no teste de ataque. Essa modificação não pode ser escolhida em armas de fogo.",
+    "Sua arma é modificada para fazer disparos duplos em arcos e bestas. Essa modificação adiciona um suporte na corda, onde é possível posicionar duas flechas simultaneamente, no entanto prejudicando levemente a precisão, fazendo com que disparos duplos tenham -1d20 no teste de ataque. Essa modificação não pode ser escolhida em armas de fogo.",
   "Arma · Empunhadura Especial":
     "Essa modificação muda o cabo ou empunhadura da sua arma tornando-a mais ergonômica e confortável para se manusear e atacar. Você ganha +1d20 nos seus testes de ataque com essa arma.",
   "Arma · Elétrica":
@@ -2447,7 +2447,7 @@ export const homebrewModifications: Record<string, string> = {
   "Arma · Mira Telescópica":
     "A arma possui uma luneta com marcações de medidas, ideal para disparos precisos de longa distância. Aumenta o alcance da arma em uma categoria (de curto para médio, de médio para longo, de longo para extremo) e permite que a habilidade Ataque Furtivo seja usada em qualquer alcance.",
   "Arma · Perigosa":
-    "A arma possui lâmina afiada como uma navalha ou foi fabricada com materiais maciços. Seja como for, seus golpes possuem impacto terrível. Aumenta a margem de ameaça em +2. DE ARMA",
+    "A arma possui lâmina afiada como uma navalha ou foi fabricada com materiais maciços. Seja como for, seus golpes possuem impacto terrível. Aumenta a margem de ameaça em +2.",
   "Arma · Pente Alongado":
     "Esse pente adaptado é colocado na arma de fogo para aumentar sua capacidade de armazenamento de balas. A arma ganha mais uma cena à capacidade por munição, ou seja, balas curtas duram 3 cenas e balas longas e cartuchos duram 2 cenas.",
   "Arma · Perfurante":
@@ -2463,14 +2463,14 @@ export const homebrewModifications: Record<string, string> = {
   "Arma · Tática":
     "A arma possui cabo texturizado, bandoleira e outros acessórios que facilitam seu manuseio. Você pode sacar a arma como uma ação livre.",
   "Arma · Visão de Calor":
-    "A mira tem um sistema eletrônico que sobrepõe imagens visíveis e imagens em infravermelho, criando um contraste entre zonas frias e quentes. Ao disparar com a arma, você ignora qualquer camuflagem do alvo. DE ARMA",
+    "A mira tem um sistema eletrônico que sobrepõe imagens visíveis e imagens em infravermelho, criando um contraste entre zonas frias e quentes. Ao disparar com a arma, você ignora qualquer camuflagem do alvo.",
   "Munição · Boat Tail":
     "A munição possui um formato aerodinâmico melhorado, aumentando sua velocidade de impacto e sendo capaz de empurrar seres com sua onda de choque. Ao acertar um ataque, o alvo é empurrado 1,5m (1 quadrado) para trás. Em um acerto crítico, o empurrão aumenta para 4,5m (3 quadrados). Esta é uma modificação para Balas Curtas e Longas.",
   "Munição · Dum Dum":
     "Estas balas são feitas para se expandir durante o impacto, produzindo ferimentos terríveis. Esta modificação só pode ser aplicada em balas curtas e longas e aumenta o multiplicador de crítico em +2.",
-  "Munição · Explosiva": "Causa +3d6 em uma àrea de 4,5m. DE MUNIÇÃO",
+  "Munição · Explosiva": "Causa +3d6 em uma àrea de 4,5m.",
   "Munição · Eletrificada":
-    "A munição é equipada com pequenas baterias de estática, que eletrocutam suas vítimas. Ao atingir um alvo, ele sofre 1d4 de dano de Eletricidade e fica atordoado por uma rodada (Fortitude DT VIG evita). Após ser atordoado 1 vez o alvo recebe +5 no teste para resistir pelo resto da cena. Esta é uma modificação para Balas Longas. DE MUNIÇÃO",
+    "A munição é equipada com pequenas baterias de estática, que eletrocutam suas vítimas. Ao atingir um alvo, ele sofre 1d4 de dano de Eletricidade e fica atordoado por uma rodada (Fortitude DT VIG evita). Após ser atordoado 1 vez o alvo recebe +5 no teste para resistir pelo resto da cena. Esta é uma modificação para Balas Longas.",
   "Munição · Expansiva":
     "Feitas com metais mais pesados, estas balas causam uma maior perfuração e debilitam gravemente seus alvos, causando lesões internas. Ao acertar um ataque e causar metade ou mais do dano máximo da arma, o alvo tem sua iniciativa diminuída em 15 pontos até o fim da cena, além de ficar Lento por 2 rodadas. Esta é uma modificação para Balas Longas e Curtas.",
   "Munição · Incendiária": "+2d6 de dano de fogo e ao realizar um crítico, o alvo fica em chamas.",
