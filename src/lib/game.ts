@@ -674,7 +674,9 @@ export function addsStrength(
 /** Expressão de dano da arma (com Força quando cabe; no crítico só os dados multiplicam). */
 export function weaponDamage(sheet: Sheet, item: Item, critical = false) {
   const base = critical ? criticalDamage(item.expression, item.multiplier) : item.expression;
-  const strength = addsStrength(item) ? effectiveAttribute(sheet, "FOR") : 0;
+  // Armas ágeis corpo a corpo (ataque com Agilidade) somam Agilidade no lugar da Força.
+  const attribute = item.strengthDamage === "auto" && item.testAttribute === "AGI" ? "AGI" : "FOR";
+  const strength = addsStrength(item) ? effectiveAttribute(sheet, attribute) : 0;
   return strength ? `${base}${strength > 0 ? "+" : ""}${strength}` : base;
 }
 

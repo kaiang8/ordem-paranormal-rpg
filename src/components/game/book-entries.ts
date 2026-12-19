@@ -1,7 +1,15 @@
 import { classCatalog, classCatalogs } from "@/lib/catalog/classes";
 import { paranormalPowers } from "@/lib/catalog/paranormal-powers";
 import { origins } from "@/lib/catalog/origins";
-import type { Sheet } from "@/lib/game";
+import { ritualCatalog } from "@/lib/catalog/rituals";
+import { categoryLabels, type Sheet } from "@/lib/game";
+import {
+  ammoCatalog,
+  gearCatalog,
+  protectionCatalog,
+  weaponCatalog,
+  type CatalogItem,
+} from "@/lib/catalog/equipment";
 import type { BookEntry } from "./book-catalog";
 
 const power = (
@@ -99,4 +107,78 @@ export function powerEntries(sheet: Sheet, track: string): BookEntry[] {
       ),
     );
   return entries;
+}
+
+function itemEntry(entry: CatalogItem): BookEntry {
+  const it = entry.item;
+  const meta = [
+    `Cat. ${categoryLabels[it.category ?? 0]}`,
+    it.expression ? `Dano ${it.expression}${it.damageType ? ` ${it.damageType}` : ""}` : "",
+    it.kind === "combate" && it.threat !== undefined
+      ? `Crítico ${it.threat}${it.threat < 20 ? "–20" : ""}/x${it.multiplier ?? 2}`
+      : "",
+    it.range && it.range !== "Corpo a corpo" ? it.range : "",
+    it.defenseBonus ? `Defesa +${it.defenseBonus}` : "",
+    `${it.weight ?? 0} espaço${(it.weight ?? 0) === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    key: `${entry.group}-${entry.name}`,
+    group: entry.group,
+    name: entry.name,
+    meta,
+    description: entry.description,
+    item: it,
+  };
+}
+/** Armas para a aba Combate; o resto do equipamento para o Inventário. */
+export function equipmentEntries(tab: "combate" | "inventario"): BookEntry[] {
+  return (
+    tab === "combate" ? weaponCatalog : [...protectionCatalog, ...ammoCatalog, ...gearCatalog]
+  ).map(itemEntry);
+}
+
+/** Rituais do livro, agrupados por círculo; os acima do círculo que o NEX permite ficam esmaecidos. */
+export function ritualEntries(sheet: Sheet): BookEntry[] {
+  const maxCircle = sheet.nex >= 85 ? 4 : sheet.nex >= 55 ? 3 : sheet.nex >= 25 ? 2 : 1;
+  const sorted = [...ritualCatalog].sort(
+    (a, b) => a.circle - b.circle || a.name.localeCompare(b.name, "pt-BR"),
+  );
+  return sorted.map((ritual) => ({
+    key: `ritual-${ritual.name}`,
+    group: `${ritual.circle}º círculo`,
+    name: ritual.name,
+    meta: [
+      ritual.element,
+      `${ritual.cost} PE`,
+      ritual.execution,
+      ritual.range,
+      ritual.discentCost ? `Discente +${ritual.discentCost}` : "",
+      ritual.trueCost ? `Verdadeiro +${ritual.trueCost}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    description: ritual.description,
+    muted: ritual.circle > maxCircle,
+    item: {
+      kind: "rituais",
+      name: ritual.name,
+      circle: ritual.circle,
+      element: ritual.element,
+      cost: ritual.cost,
+      execution: ritual.execution,
+      range: ritual.range,
+      target: ritual.target,
+      duration: ritual.duration,
+      resistance: ritual.resistance,
+      expression: ritual.expression,
+      description: ritual.description,
+      discentCost: ritual.discentCost,
+      discentText: ritual.discentText,
+      trueCost: ritual.trueCost,
+      trueText: ritual.trueText,
+      weight: 0,
+    },
+  }));
 }

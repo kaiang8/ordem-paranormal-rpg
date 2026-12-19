@@ -1,7 +1,7 @@
 import { DiceRoll, NumberGenerator } from "@dice-roller/rpg-dice-roller";
 export function validateExpression(expression: string) {
   if (
-    !/^(?:[1-9]\d?d(?:[1-9]\d{0,3})(?:k[hl][1-9]\d?)?)(?:[+-](?:[1-9]\d?d[1-9]\d{0,3}|\d{1,4}))*$/.test(
+    !/^(?:[1-9]\d?d(?:[1-9]\d{0,3})(?:k[hl][1-9]\d?)?)(?:[+-](?:[1-9]\d?d[1-9]\d{0,3}|\d{1,4}))*(?:\*[1-9]\d{0,2})?$/.test(
       expression.replace(/\s/g, ""),
     )
   )

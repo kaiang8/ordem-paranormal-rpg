@@ -71,7 +71,7 @@ import { ConditionChips, useRemoveCondition } from "./conditions";
 import { originByName, origins } from "@/lib/catalog/origins";
 import { classCatalog } from "@/lib/catalog/classes";
 import { BookCatalogDialog, type BookEntry } from "./book-catalog";
-import { powerEntries } from "./book-entries";
+import { equipmentEntries, powerEntries, ritualEntries } from "./book-entries";
 import {
   saveCharacter,
   saveCharacterResources,
@@ -1491,20 +1491,18 @@ function CharacterSheet({
             <h2>{tabs.find((t) => t.id === tab)?.label}</h2>
             {tab !== "descricao" && (
               <div className="content-heading-actions">
-                {tab === "habilidades" && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!editable}
-                    onClick={() => {
-                      setBookTrack(s.track);
-                      setBookOpen(true);
-                    }}
-                  >
-                    <BookOpen />
-                    Do livro
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!editable}
+                  onClick={() => {
+                    setBookTrack(s.track);
+                    setBookOpen(true);
+                  }}
+                >
+                  <BookOpen />
+                  Do livro
+                </Button>
                 <Button variant="outline" size="sm" disabled={!editable} onClick={newItem}>
                   <Plus />
                   Adicionar
@@ -2855,13 +2853,37 @@ function CharacterSheet({
       <BookCatalogDialog
         open={bookOpen}
         onOpenChange={setBookOpen}
-        title="Poderes do livro"
-        description="Habilidades que o NEX libera (esmaecidas: ainda não alcançadas), trilhas, poderes de classe, paranormais e de origem. Clique no nome para ler tudo."
-        entries={tab === "habilidades" ? powerEntries(s, bookTrack) : []}
+        title={
+          tab === "habilidades"
+            ? "Poderes do livro"
+            : tab === "rituais"
+              ? "Rituais do livro"
+              : tab === "combate"
+                ? "Armas do livro"
+                : "Equipamento do livro"
+        }
+        description={
+          tab === "habilidades"
+            ? "Habilidades que o NEX libera (esmaecidas: ainda não alcançadas), trilhas, poderes de classe, paranormais e de origem. Clique no nome para ler tudo."
+            : tab === "rituais"
+              ? "Esmaecidos: círculos que seu NEX ainda não permite. O ritual entra com custo, versões e detalhes preenchidos; clique no nome para ler o resumo."
+              : "O item entra com categoria, dano, crítico, espaços e o resto já preenchido. Modificações: edite o item depois (cada uma sobe a categoria em I)."
+        }
+        entries={
+          !bookOpen
+            ? []
+            : tab === "habilidades"
+              ? powerEntries(s, bookTrack)
+              : tab === "rituais"
+                ? ritualEntries(s)
+                : tab === "combate" || tab === "inventario"
+                  ? equipmentEntries(tab)
+                  : []
+        }
         owned={new Set(s.items.map((entry) => entry.name))}
         onAdd={addFromBook}
         header={
-          classCatalog(s.className) ? (
+          tab !== "habilidades" ? undefined : classCatalog(s.className) ? (
             <div className="grid grid-cols-[1fr_auto] items-end gap-2">
               <Choice
                 label="Trilha"
