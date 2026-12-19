@@ -1935,7 +1935,7 @@ function CharacterSheet({
                 { value: "", label: "Escolher…" },
                 ...origins.map((origin) => ({
                   value: origin.name,
-                  label: `${origin.name}${origin.skills.length ? ` — ${origin.skills.join(", ")}` : ""}`,
+                  label: `${origin.name} — ${origin.skillsText}`,
                 })),
               ]}
             />
