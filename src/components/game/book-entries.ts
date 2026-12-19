@@ -8,8 +8,10 @@ import {
   gearCatalog,
   protectionCatalog,
   weaponCatalog,
+  modificationNotes,
   type CatalogItem,
 } from "@/lib/catalog/equipment";
+import { homebrewEquipment, homebrewModifications } from "@/lib/catalog/equipment-homebrew";
 import type { BookEntry } from "./book-catalog";
 
 const power = (
@@ -143,12 +145,50 @@ function itemEntry(entry: CatalogItem): BookEntry {
   };
 }
 /** Armas para a aba Combate; o resto do equipamento para o Inventário. */
+const plainName = (name: string) =>
+  name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/-/g, " ");
+/**
+ * Armas para a aba Combate; o resto do equipamento para o Inventário. O homebrew vem primeiro e
+ * substitui o item do livro com o mesmo nome.
+ */
 export function equipmentEntries(tab: "combate" | "inventario"): BookEntry[] {
-  return (
+  const homebrew = homebrewEquipment.filter((entry) =>
+    tab === "combate" ? entry.item.kind === "combate" : entry.item.kind !== "combate",
+  );
+  const replaced = new Set(homebrew.map((entry) => plainName(entry.name)));
+  const book = (
     tab === "combate" ? weaponCatalog : [...protectionCatalog, ...ammoCatalog, ...gearCatalog]
-  ).map(itemEntry);
+  )
+    .filter((entry) => !replaced.has(plainName(entry.name)))
+    .map((entry) => ({ ...entry, group: `Livro · ${entry.group.toLowerCase()}` }));
+  const mods: BookEntry[] = Object.entries(homebrewModifications)
+    .filter(([key]) =>
+      tab === "combate"
+        ? key.startsWith("Arma") || key.startsWith("Munição")
+        : !key.startsWith("Arma"),
+    )
+    .map(([key, text]) => ({
+      key: `mod-${key}`,
+      group: "Modificações do homebrew (consulta)",
+      name: key,
+      description: text,
+      readOnly: true,
+      item: { kind: tab },
+    }));
+  const bookMods: BookEntry[] = modificationNotes.map((text, index) => ({
+    key: `bookmod-${index}`,
+    group: "Modificações do livro (consulta)",
+    name: text.split(":")[0] ?? "Modificações",
+    description: text,
+    readOnly: true,
+    item: { kind: tab },
+  }));
+  return [...[...homebrew, ...book].map(itemEntry), ...mods, ...bookMods];
 }
-
 /** Rituais do livro, agrupados por círculo; os acima do círculo que o NEX permite ficam esmaecidos. */
 export function ritualEntries(sheet: Sheet): BookEntry[] {
   const maxCircle = sheet.nex >= 85 ? 4 : sheet.nex >= 55 ? 3 : sheet.nex >= 25 ? 2 : 1;

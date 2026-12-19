@@ -17,6 +17,8 @@ export type BookEntry = {
   item: Partial<Item> & { kind: Item["kind"] };
   /** Esmaecido (ex.: NEX ainda não alcançado). */
   muted?: boolean;
+  /** Só para consulta (sem botão Adicionar), como modificações. */
+  readOnly?: boolean;
 };
 
 /** Lista pesquisável de entradas do livro; "Adicionar" cria o item na ficha. */
@@ -110,9 +112,11 @@ export function BookCatalogDialog({
                         {entry.description}
                       </span>
                     </button>
-                    <Button size="sm" variant="outline" onClick={() => onAdd(entry)}>
-                      <Plus /> Adicionar
-                    </Button>
+                    {!entry.readOnly && (
+                      <Button size="sm" variant="outline" onClick={() => onAdd(entry)}>
+                        <Plus /> Adicionar
+                      </Button>
+                    )}
                   </div>
                 );
               })}

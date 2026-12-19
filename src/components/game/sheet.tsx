@@ -2855,12 +2855,12 @@ function CharacterSheet({
         onOpenChange={setBookOpen}
         title={
           tab === "habilidades"
-            ? "Poderes do livro"
+            ? "Poderes (homebrew e livro)"
             : tab === "rituais"
               ? "Rituais do livro"
               : tab === "combate"
-                ? "Armas do livro"
-                : "Equipamento do livro"
+                ? "Armas (homebrew e livro)"
+                : "Equipamento (homebrew e livro)"
         }
         description={
           tab === "habilidades"
