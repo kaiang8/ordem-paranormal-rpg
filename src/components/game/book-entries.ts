@@ -1,4 +1,4 @@
-import { classCatalog, classCatalogs } from "@/lib/catalog/classes";
+import { classCatalog, classCatalogs, generalPowers } from "@/lib/catalog/classes";
 import { paranormalPowers } from "@/lib/catalog/paranormal-powers";
 import { origins } from "@/lib/catalog/origins";
 import { ritualCatalog } from "@/lib/catalog/rituals";
@@ -59,7 +59,7 @@ export function powerEntries(sheet: Sheet, track: string): BookEntry[] {
             `Trilha: ${entry.name}`,
             ability.name,
             ability.description,
-            `NEX ${ability.nex}% · ${entry.summary}`,
+            `NEX ${ability.nex}%${entry.status ? ` · trilha ${entry.status}` : ""}`,
             ability.nex > sheet.nex,
           ),
         );
@@ -70,10 +70,20 @@ export function powerEntries(sheet: Sheet, track: string): BookEntry[] {
           `Poderes de ${own.name}`,
           entry.name,
           entry.description,
-          entry.prereq ? `Pré-requisito: ${entry.prereq}` : undefined,
+          entry.status ? `Homebrew: ${entry.status}` : undefined,
         ),
       );
   }
+  for (const entry of generalPowers)
+    entries.push(
+      power(
+        `general-${entry.name}`,
+        "Poderes gerais (qualquer classe)",
+        entry.name,
+        entry.description,
+        entry.status ? `Homebrew: ${entry.status}` : undefined,
+      ),
+    );
   for (const entry of paranormalPowers)
     entries.push(
       power(

@@ -2893,7 +2893,7 @@ function CharacterSheet({
                   { value: "", label: "Todas as trilhas" },
                   ...(classCatalog(s.className)?.tracks ?? []).map((entry) => ({
                     value: entry.name,
-                    label: `${entry.name} — ${entry.summary}`,
+                    label: entry.status ? `${entry.name} (${entry.status})` : entry.name,
                   })),
                 ]}
               />

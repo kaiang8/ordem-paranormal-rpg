@@ -44,10 +44,10 @@ describe("catálogo do livro", () => {
       expect(() => blankItem(kind, rest)).not.toThrow();
     }
   });
-  it("tem 82 rituais, 26 origens, 3 classes com 5 trilhas e 34 condições", () => {
+  it("tem 82 rituais, 26 origens, 4 classes com trilhas do homebrew e 34 condições", () => {
     expect(ritualCatalog).toHaveLength(82);
     expect(origins).toHaveLength(26);
-    expect(classCatalogs.map((c) => c.tracks.length)).toEqual([5, 5, 5]);
+    expect(classCatalogs.map((c) => c.tracks.length)).toEqual([11, 11, 9, 7]);
     expect(officialConditions).toHaveLength(34);
     expect(protectionCatalog).toHaveLength(3);
     expect(ammoCatalog).toHaveLength(6);
