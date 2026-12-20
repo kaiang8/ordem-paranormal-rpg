@@ -2,16 +2,16 @@ import { classCatalog, classCatalogs, generalPowers } from "@/lib/catalog/classe
 import { paranormalPowers } from "@/lib/catalog/paranormal-powers";
 import { origins } from "@/lib/catalog/origins";
 import { ritualCatalog } from "@/lib/catalog/rituals";
-import { categoryLabels, type Item, type OnUse, type Sheet } from "@/lib/game";
+import { categoryLabels, gripLabels, type Item, type OnUse, type Sheet } from "@/lib/game";
 import {
   ammoCatalog,
   gearCatalog,
   protectionCatalog,
   weaponCatalog,
-  modificationNotes,
   type CatalogItem,
 } from "@/lib/catalog/equipment";
-import { homebrewEquipment, homebrewModifications } from "@/lib/catalog/equipment-homebrew";
+import { homebrewEquipment } from "@/lib/catalog/equipment-homebrew";
+import { secondaryDamageInfo, weaponInfo } from "@/lib/catalog/weapon-info";
 import type { BookEntry } from "./book-catalog";
 
 const power = (
@@ -164,7 +164,10 @@ const consumableUse: Record<string, OnUse> = {
 };
 /** Completa seção do inventário e efeito "ao usar" dos itens do catálogo. */
 function withUse(entry: CatalogItem): Partial<Item> & { kind: Item["kind"] } {
-  const it = entry.item;
+  const it =
+    entry.item.kind === "combate"
+      ? { ...entry.item, ...weaponInfo(entry.name), ...secondaryDamageInfo[entry.name] }
+      : entry.item;
   const onUse = consumableUse[plainName(entry.name)];
   const ammo = /muni[cç]/i.test(entry.group);
   return {
@@ -177,7 +180,10 @@ function itemEntry(entry: CatalogItem): BookEntry {
   const it = withUse(entry);
   const meta = [
     `Cat. ${categoryLabels[it.category ?? 0]}`,
-    it.expression ? `Dano ${it.expression}${it.damageType ? ` ${it.damageType}` : ""}` : "",
+    it.expression
+      ? `Dano ${it.expression}${it.damageType ? ` ${it.damageType}` : ""}${it.secondaryDamage ? ` + ${it.secondaryDamage} ${it.secondaryType ?? ""}`.trimEnd() : ""}`
+      : "",
+    it.grip ? gripLabels[it.grip] : "",
     it.kind === "combate" && it.threat !== undefined
       ? `Crítico ${it.threat}${it.threat < 20 ? "–20" : ""}/x${it.multiplier ?? 2}`
       : "",
@@ -217,29 +223,8 @@ export function equipmentEntries(tab: "combate" | "inventario"): BookEntry[] {
   )
     .filter((entry) => !replaced.has(plainName(entry.name)))
     .map((entry) => ({ ...entry, group: `Livro · ${entry.group.toLowerCase()}` }));
-  const mods: BookEntry[] = Object.entries(homebrewModifications)
-    .filter(([key]) =>
-      tab === "combate"
-        ? key.startsWith("Arma") || key.startsWith("Munição")
-        : !key.startsWith("Arma"),
-    )
-    .map(([key, text]) => ({
-      key: `mod-${key}`,
-      group: "Modificações do homebrew (consulta)",
-      name: key,
-      description: text,
-      readOnly: true,
-      item: { kind: tab },
-    }));
-  const bookMods: BookEntry[] = modificationNotes.map((text, index) => ({
-    key: `bookmod-${index}`,
-    group: "Modificações do livro (consulta)",
-    name: text.split(":")[0] ?? "Modificações",
-    description: text,
-    readOnly: true,
-    item: { kind: tab },
-  }));
-  return [...[...homebrew, ...book].map(itemEntry), ...mods, ...bookMods];
+  // As melhorias agora entram dentro do item (painel Melhorias), não como entradas soltas.
+  return [...homebrew, ...book].map(itemEntry);
 }
 /** Rituais do livro, agrupados por círculo; os acima do círculo que o NEX permite ficam esmaecidos. */
 const ritualElements = ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"];

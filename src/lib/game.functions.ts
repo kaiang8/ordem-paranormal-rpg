@@ -46,7 +46,7 @@ function character(row: {
 }): Character {
   return { ...row, sheet: applyAutomaticRules(sheetSchema.parse(row.sheet)) };
 }
-/** As anotações do agente são só do dono: nem o mestre nem os colegas as recebem. */
+/** As anotações e a descrição do agente são só do dono: nem o mestre nem os colegas as recebem. */
 function forViewer(ch: Character, viewerId: string, teammate = false): Character {
   if (ch.owner_id === viewerId) return ch;
   return {
@@ -54,6 +54,7 @@ function forViewer(ch: Character, viewerId: string, teammate = false): Character
     sheet: {
       ...ch.sheet,
       notes: "",
+      bio: { appearance: "", personality: "", history: "", objective: "", allies: "", fears: "" },
       notices: [],
       offers: [],
       // Itens secretos: o mestre vê, os colegas não.

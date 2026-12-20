@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { weaponInfo } from "./catalog/weapon-info";
 export const attributes = ["AGI", "FOR", "INT", "PRE", "VIG"] as const;
 export const attributeNames = {
   AGI: "Agilidade",
@@ -66,6 +67,72 @@ export const onUseSchema = z
   })
   .default({ resource: "", amount: "", temporary: false, effects: [], duration: "" });
 export type OnUse = z.infer<typeof onUseSchema>;
+// ---------- Armas: classificação e melhorias ----------
+export const proficiencies = ["simples", "taticas", "pesadas"] as const;
+export const proficiencyLabels: Record<(typeof proficiencies)[number], string> = {
+  simples: "Armas simples",
+  taticas: "Armas táticas",
+  pesadas: "Armas pesadas",
+};
+export const weaponTypes = ["corpo", "arremesso", "disparo", "fogo"] as const;
+export type WeaponType = (typeof weaponTypes)[number];
+export const weaponTypeLabels: Record<WeaponType, string> = {
+  corpo: "Corpo a corpo",
+  arremesso: "Arremesso",
+  disparo: "Disparo",
+  fogo: "Arma de fogo",
+};
+export const grips = ["leve", "uma", "duas"] as const;
+export const gripLabels: Record<(typeof grips)[number], string> = {
+  leve: "Leve",
+  uma: "Uma mão",
+  duas: "Duas mãos",
+};
+/** Efeitos numéricos de uma melhoria (o resto fica só no texto). */
+export const modEffectsSchema = z
+  .object({
+    /** Bônus fixo no ataque. */
+    attack: integer.min(-20).max(20).default(0),
+    /** Dados a mais (+) ou a menos (−) no teste de ataque. */
+    attackDice: integer.min(-5).max(5).default(0),
+    /** Dados de dano a mais, do mesmo tipo (2d6 → 3d6). */
+    damageDice: integer.min(0).max(5).default(0),
+    /** Passos de dano (1d6 → 1d8 → 1d10 → 1d12 → 3d6). */
+    damageStep: integer.min(0).max(5).default(0),
+    /** Dano fixo somado. */
+    damage: integer.min(-20).max(50).default(0),
+    /** Margem de ameaça a mais (19 → 17 com +2). */
+    threat: integer.min(0).max(10).default(0),
+    multiplier: integer.min(0).max(5).default(0),
+    /** Espaços (negativo reduz). */
+    slots: integer.min(-5).max(5).default(0),
+    defense: integer.min(-10).max(10).default(0),
+    /** Categorias de alcance a mais (curto → médio). */
+    range: integer.min(0).max(3).default(0),
+    /** Categorias de empunhadura a menos (duas mãos → uma mão). */
+    grip: integer.min(0).max(2).default(0),
+  })
+  .default({
+    attack: 0,
+    attackDice: 0,
+    damageDice: 0,
+    damageStep: 0,
+    damage: 0,
+    threat: 0,
+    multiplier: 0,
+    slots: 0,
+    defense: 0,
+    range: 0,
+    grip: 0,
+  });
+export type ModEffects = z.infer<typeof modEffectsSchema>;
+export const modificationSchema = z.object({
+  id: z.string().max(60),
+  name: z.string().min(1).max(80),
+  description: z.string().max(2000).default(""),
+  effects: modEffectsSchema,
+});
+export type Modification = z.infer<typeof modificationSchema>;
 export const itemSections = [
   "protecao",
   "equipamento",
@@ -144,6 +211,17 @@ const itemFields = z.object({
   upkeep: integer.min(0).max(20).default(1),
   /** De onde veio no catálogo (classe, trilha, paranormal, origem, geral, versatilidade). */
   source: z.string().max(40).default(""),
+  // Classificação da arma
+  proficiency: z.enum(["", ...proficiencies]).default(""),
+  weaponType: z.enum(["", ...weaponTypes]).default(""),
+  grip: z.enum(["", ...grips]).default(""),
+  /** Dano secundário, com tipo próprio (ex.: 1d8 de Conhecimento). */
+  secondaryDamage: z.string().max(100).default(""),
+  secondaryType: z.string().max(40).default(""),
+  /** O dano secundário também multiplica no crítico (padrão do livro: dados extras não). */
+  secondaryCritical: z.boolean().default(false),
+  /** Melhorias/modificações: cada uma sobe a categoria em I e pode ter efeitos numéricos. */
+  modifications: z.array(modificationSchema).max(12).default([]),
 });
 /** Fichas antigas guardavam o crítico como texto ("19 / x3"); converte quando ainda não há margem. */
 function legacyCritical(raw: unknown) {
@@ -166,7 +244,12 @@ export const itemSchema = z.preprocess(legacyCritical, itemFields).transform((it
   const itemType = item.itemType ?? (item.kind === "combate" ? "equipment" : "common");
   const equippable =
     itemType === "equipment" && (item.kind === "combate" || item.kind === "inventario");
-  return { ...item, itemType, equipped: equippable ? item.equipped : false };
+  // Armas antigas com o nome de uma arma do catálogo ganham tipo, proficiência e empunhadura.
+  const info =
+    item.kind === "combate" && !item.weaponType && !item.proficiency && !item.grip
+      ? weaponInfo(item.name)
+      : {};
+  return { ...item, ...info, itemType, equipped: equippable ? item.equipped : false };
 });
 export const skillSchema = z.object({
   name: z.string(),
@@ -242,6 +325,30 @@ export const sheetSchema = z.object({
   movement: z.number().min(0).max(999),
   portrait: z.string().max(500),
   notes: z.string().max(30000),
+  /** Seções da aba Descrição (as anotações livres continuam em notes). */
+  bio: z
+    .object({
+      appearance: z.string().max(10000).default(""),
+      personality: z.string().max(10000).default(""),
+      history: z.string().max(20000).default(""),
+      objective: z.string().max(10000).default(""),
+      allies: z.string().max(10000).default(""),
+      fears: z.string().max(10000).default(""),
+    })
+    .default({
+      appearance: "",
+      personality: "",
+      history: "",
+      objective: "",
+      allies: "",
+      fears: "",
+    }),
+  /** Proficiências do agente (null = as da classe). */
+  proficiencyList: z
+    .array(z.enum([...proficiencies, "leves", "pesadasProtecao"]))
+    .max(10)
+    .nullable()
+    .default(null),
   autoResources: z.boolean().default(false),
   attributes: attributeBlock,
   temporaryAttributes: temporaryAttributeBlock.default({
@@ -412,7 +519,7 @@ export function carriedLoad(sheet: Pick<Sheet, "items">) {
   const total = sheet.items.reduce(
     (sum, item) =>
       item.kind === "combate" || item.kind === "inventario"
-        ? sum + item.weight * item.quantity
+        ? sum + effectiveItem(item).weight * item.quantity
         : sum,
     0,
   );
@@ -563,7 +670,8 @@ export function consumeItem(sheet: Sheet, itemId: string): Sheet {
 }
 export function automaticDefense(sheet: Sheet) {
   const equipment = sheet.items.reduce(
-    (total, item) => total + (isEquipment(item) && item.equipped ? item.defenseBonus : 0),
+    (total, item) =>
+      total + (isEquipment(item) && item.equipped ? effectiveItem(item).defenseBonus : 0),
     0,
   );
   return Math.max(
@@ -608,9 +716,9 @@ export function itemsPerCategory(sheet: Pick<Sheet, "items">) {
   const counts = [0, 0, 0, 0];
   for (const item of sheet.items) {
     if (item.kind !== "combate" && item.kind !== "inventario") continue;
-    if (item.category < 1) continue;
-    counts[item.category - 1] =
-      (counts[item.category - 1] ?? 0) + Math.max(0, Math.ceil(item.quantity));
+    const category = effectiveItem(item).category;
+    if (category < 1) continue;
+    counts[category - 1] = (counts[category - 1] ?? 0) + Math.max(0, Math.ceil(item.quantity));
   }
   return counts;
 }
@@ -651,7 +759,7 @@ export function attackBonuses(sheet: Pick<Sheet, "skills">, item: Item): RollBon
           label: `${bonus.label} (${name})`,
         }))
       : []),
-    { label: "Bônus da arma", value: item.testBonus },
+    { label: "Bônus da arma", value: effectiveItem(item).testBonus },
   ].filter((bonus) => bonus.value !== 0);
 }
 /** Dano crítico: multiplica só os dados (2d6+3 ×2 → 4d6+3). */
@@ -762,7 +870,8 @@ export function addsStrength(
   return item.range === "Corpo a corpo" || attackSkillName(item) === "Luta";
 }
 /** Expressão de dano da arma (com Força quando cabe; no crítico só os dados multiplicam). */
-export function weaponDamage(sheet: Sheet, item: Item, critical = false) {
+export function weaponDamage(sheet: Sheet, raw: Item, critical = false) {
+  const item = effectiveItem(raw);
   const base = critical ? criticalDamage(item.expression, item.multiplier) : item.expression;
   // Armas ágeis corpo a corpo (ataque com Agilidade) somam Agilidade no lugar da Força.
   const attribute = item.strengthDamage === "auto" && item.testAttribute === "AGI" ? "AGI" : "FOR";
@@ -812,6 +921,8 @@ export function newSheet(): Sheet {
     movement: 9,
     portrait: "",
     notes: "",
+    bio: { appearance: "", personality: "", history: "", objective: "", allies: "", fears: "" },
+    proficiencyList: null,
     autoResources: true,
     attributes: { AGI: 1, FOR: 1, INT: 1, PRE: 1, VIG: 1 },
     temporaryAttributes: { AGI: 0, FOR: 0, INT: 0, PRE: 0, VIG: 0 },
@@ -1241,4 +1352,139 @@ export function applyOnUse(
       },
     ].slice(-30);
   return next;
+}
+
+// ---------- Melhorias, dano secundário e proficiência ----------
+const rangeSteps = ["Curto", "Médio", "Longo", "Extremo"];
+const gripSteps = ["leve", "uma", "duas"] as const;
+/** Um passo de dano em cada grupo de dados: d4→d6→d8→d10→d12→3d6 (por dado). */
+export function stepDamage(expression: string, steps: number) {
+  let out = expression;
+  for (let i = 0; i < steps; i++)
+    out = out.replace(/(\d*)d(\d+)/gi, (_, count: string, sides: string) => {
+      const n = count ? Number(count) : 1;
+      const d = Number(sides);
+      if (d < 4) return `${n}d4`;
+      if (d < 12) return `${n}d${d + 2}`;
+      if (d === 12) return `${n * 3}d6`;
+      return `${n}d${d}`;
+    });
+  return out;
+}
+/** Mais dados do mesmo tipo no primeiro grupo (2d6 → 3d6). */
+export function addDamageDice(expression: string, extra: number) {
+  if (!extra) return expression;
+  return expression.replace(/(\d*)d(\d+)/i, (_, count: string, sides: string) => {
+    const n = (count ? Number(count) : 1) + extra;
+    return `${Math.min(99, n)}d${sides}`;
+  });
+}
+/** Soma dos efeitos de todas as melhorias do item. */
+export function modificationTotals(item: Pick<Item, "modifications">): ModEffects {
+  const total: ModEffects = modEffectsSchema.parse({});
+  for (const mod of item.modifications ?? [])
+    for (const key of Object.keys(total) as (keyof ModEffects)[])
+      total[key] += mod.effects[key] ?? 0;
+  return total;
+}
+/**
+ * O item como ele fica com as melhorias: a ficha guarda os valores base e os efeitos
+ * são aplicados aqui (remover a melhoria volta tudo ao que era).
+ */
+export function effectiveItem<T extends Item>(item: T): T {
+  if (!item.modifications?.length) return item;
+  const fx = modificationTotals(item);
+  const rangeIndex = rangeSteps.indexOf(item.range);
+  const gripIndex = item.grip ? gripSteps.indexOf(item.grip) : -1;
+  const expression = item.expression
+    ? (() => {
+        const dice = addDamageDice(stepDamage(item.expression, fx.damageStep), fx.damageDice);
+        return fx.damage ? `${dice}${fx.damage > 0 ? "+" : ""}${fx.damage}` : dice;
+      })()
+    : item.expression;
+  return {
+    ...item,
+    expression,
+    testBonus: Math.max(-99, Math.min(99, item.testBonus + fx.attack)),
+    threat: Math.max(2, item.threat - fx.threat),
+    multiplier: Math.min(10, item.multiplier + fx.multiplier),
+    weight: Math.max(0, Math.round((item.weight + fx.slots) * 10) / 10),
+    defenseBonus: item.defenseBonus + fx.defense,
+    category: Math.min(4, item.category + item.modifications.length),
+    range:
+      fx.range && rangeIndex >= 0
+        ? (rangeSteps[Math.min(rangeSteps.length - 1, rangeIndex + fx.range)] ?? item.range)
+        : item.range,
+    grip:
+      fx.grip && gripIndex >= 0
+        ? (gripSteps[Math.max(0, gripIndex - fx.grip)] ?? item.grip)
+        : item.grip,
+  };
+}
+/** Dano secundário da arma (no crítico, só multiplica se marcado). */
+export function secondaryDamage(raw: Item, critical = false) {
+  if (!raw.secondaryDamage) return "";
+  return critical && raw.secondaryCritical
+    ? criticalDamage(raw.secondaryDamage, effectiveItem(raw).multiplier)
+    : raw.secondaryDamage;
+}
+/**
+ * Separa o resultado de uma rolagem "principal+secundário" nas duas partes.
+ * O texto do rolador vem como "3d10+2+1d8: [4, 7, 9]+2+[3] = 25".
+ */
+export function splitDamageResult(main: string, output: string) {
+  const terms = main.replace(/\s/g, "").match(/[+-]?[^+-]+/g) ?? [];
+  const body = output.slice(output.indexOf(":") + 1, output.lastIndexOf("="));
+  const tokens = body.replace(/\s/g, "").match(/[+-]?(\[[^\]]*\]|\d+)/g) ?? [];
+  const value = (token: string) => {
+    const sign = token.startsWith("-") ? -1 : 1;
+    const raw = token.replace(/^[+-]/, "");
+    if (!raw.startsWith("[")) return sign * Number(raw);
+    return (
+      sign *
+      raw
+        .slice(1, -1)
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry && !/d$/.test(entry))
+        .reduce((sum, entry) => sum + (Number.parseInt(entry, 10) || 0), 0)
+    );
+  };
+  if (tokens.length <= terms.length) return null;
+  const first = tokens.slice(0, terms.length).reduce((sum, token) => sum + value(token), 0);
+  const second = tokens.slice(terms.length).reduce((sum, token) => sum + value(token), 0);
+  return { main: first, secondary: second };
+}
+/** Proficiências que cada classe dá (livro; Devoto pelo homebrew). */
+export const classProficiencies: Record<string, string[]> = {
+  Combatente: ["simples", "taticas", "leves"],
+  Especialista: ["simples", "leves"],
+  Ocultista: ["simples"],
+  Devoto: ["simples", "taticas"],
+};
+export function agentProficiencies(sheet: Pick<Sheet, "proficiencyList" | "className">) {
+  return sheet.proficiencyList ?? classProficiencies[sheet.className] ?? ["simples"];
+}
+/** Sem proficiência na arma: −2 dados (–OO) no ataque. */
+export function lacksProficiency(sheet: Pick<Sheet, "proficiencyList" | "className">, item: Item) {
+  return !!item.proficiency && !agentProficiencies(sheet).includes(item.proficiency);
+}
+/** Perícia e atributo padrão para cada tipo de arma. */
+export function weaponTypeDefaults(type: WeaponType): Partial<Item> {
+  if (type === "corpo")
+    return { testAttribute: "FOR", attackSkill: "Luta", strengthDamage: "auto" };
+  if (type === "arremesso")
+    return { testAttribute: "AGI", attackSkill: "Pontaria", strengthDamage: "sim" };
+  return { testAttribute: "AGI", attackSkill: "Pontaria", strengthDamage: "nao" };
+}
+/** Resumo curto do dano: "3d10 Balístico + 1d8 Conhecimento". */
+export function damageSummary(raw: Item) {
+  const item = effectiveItem(raw);
+  const main = item.expression
+    ? `${item.expression}${item.damageType ? ` ${item.damageType}` : ""}`
+    : "";
+  const second = item.secondaryDamage
+    ? `${item.secondaryDamage}${item.secondaryType ? ` ${item.secondaryType}` : ""}`
+    : "";
+  return [main, second].filter(Boolean).join(" + ");
 }

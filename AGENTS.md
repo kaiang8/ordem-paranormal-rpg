@@ -54,3 +54,10 @@ use the editor.
 - `onUse` descreve o que um item faz no botão Usar (recurso + quantidade/dados, temporário, efeitos e duração). O uso real passa por `useConsumable` no servidor (rola os dados, aplica em você ou num agente da mesma campanha).
 - Sustentado/concentração (`isSustained`) vai para `activeEffects` e aparece no HUD de equipamentos; "Novo turno" cobra a manutenção e zera `turnSpent`.
 - Versatilidade (NEX 50%): um poder de classe ou o primeiro poder de outra trilha da própria classe (`source: "versatilidade"`), uma vez só.
+
+## Armas, melhorias e descrição
+
+- Armas têm `proficiency`, `weaponType`, `grip` e dano secundário (`secondaryDamage`/`secondaryType`; no crítico só multiplica com `secondaryCritical`, como manda o livro para dados extras). O dano é rolado junto e separado por tipo com `splitDamageResult`.
+- Melhorias ficam em `item.modifications` com efeitos numéricos; a ficha guarda os valores base e `effectiveItem()` aplica os efeitos (categoria +I por melhoria). Use `effectiveItem` sempre que mostrar ou calcular dano, crítico, Defesa, espaços ou categoria. Catálogo em `src/lib/catalog/modifications.ts` (homebrew).
+- Sem proficiência (`lacksProficiency`, padrão da classe ou `sheet.proficiencyList`), o ataque perde 2 dados.
+- `sheet.bio` (aparência, personalidade, histórico, objetivo, aliados, medos) é privado como `notes`.
