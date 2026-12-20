@@ -2661,7 +2661,18 @@ h1,
   filter: drop-shadow(0 8px 18px oklch(0 0 0 / 0.6));
 }
 .equipment-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
   overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--primary);
+}
+.equipment-icon:has(> img.cutout) {
+  border-color: transparent;
 }
 .equipment-icon > img,
 .item-thumb {
