@@ -11,6 +11,7 @@ import {
   ChevronRight,
   FolderOpen,
   LoaderCircle,
+  Footprints,
 } from "lucide-react";
 import { EclipseMark } from "./eclipse-mark";
 import { toast } from "sonner";
@@ -113,10 +114,20 @@ function CharacterList({
           </h1>
           <p>Cada história deixa uma marca. A sua começa aqui.</p>
         </div>
-        <Button size="lg" onClick={create}>
-          <Plus />
-          Novo agente
-        </Button>
+        <div className="page-heading-actions">
+          <Button
+            size="lg"
+            variant="outline"
+            onClick={() => void navigate({ to: preview ? "/auth" : "/personagens/novo" })}
+          >
+            <Footprints />
+            Passo a passo
+          </Button>
+          <Button size="lg" onClick={create}>
+            <Plus />
+            Novo agente
+          </Button>
+        </div>
       </div>
       <section className="archive-banner">
         <img src={scenery.url} alt="Observatório abandonado em uma noite chuvosa" />
@@ -218,6 +229,11 @@ function CharacterList({
                 label: x,
               }))}
             />
+          )}
+          {!imported && (
+            <Link to="/personagens/novo" className="link-button">
+              Prefere criar passo a passo (atributos, origem, classe e trilha)?
+            </Link>
           )}
           <Button onClick={submit} disabled={busy || !name.trim()}>
             {busy ? <LoaderCircle className="animate-spin" /> : <Plus />}

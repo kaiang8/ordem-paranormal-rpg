@@ -61,3 +61,8 @@ use the editor.
 - Melhorias ficam em `item.modifications` com efeitos numéricos; a ficha guarda os valores base e `effectiveItem()` aplica os efeitos (categoria +I por melhoria). Use `effectiveItem` sempre que mostrar ou calcular dano, crítico, Defesa, espaços ou categoria. Catálogo em `src/lib/catalog/modifications.ts` (homebrew).
 - Sem proficiência (`lacksProficiency`, padrão da classe ou `sheet.proficiencyList`), o ataque perde 2 dados.
 - `sheet.bio` (aparência, personalidade, histórico, objetivo, aliados, medos) é privado como `notes`.
+
+## Criação passo a passo
+
+- `/personagens/novo` (`new-agent.tsx`): NEX e atributos → origem → classe → trilha (só com NEX ≥ 10 e classe do catálogo) → toques finais. Regras de pontos só avisam, não travam. Cria a ficha com perícias e poder da origem, habilidades de classe e de trilha até o NEX escolhido (marcos como "Poder de X" ficam para a ficha). O botão "Novo agente" (ficha em branco) continua como atalho.
+- Artes das classes em `src/assets/classes/*.webp` (recortadas e tratadas a partir da imagem enviada pelo usuário).
