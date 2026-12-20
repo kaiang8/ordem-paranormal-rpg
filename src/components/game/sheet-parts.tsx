@@ -1,4 +1,4 @@
-import { Backpack, Skull, BrainCircuit } from "lucide-react";
+import { Backpack, Skull, BrainCircuit, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "./fields";
 import { EclipseMark } from "./eclipse-mark";
@@ -29,33 +29,44 @@ export function InventoryStatus({
   const limits = itemLimits(sheet);
   const counts = itemsPerCategory(sheet);
   const over = counts.some((count, index) => count > (limits[index] ?? 0));
+  const heavy = load > capacity;
+  // Na linha resumida só entram as categorias que a patente libera ou que já têm itens.
+  const shownCategories = limits
+    .map((limit, index) => ({ limit, count: counts[index] ?? 0, label: categoryLabels[index + 1] }))
+    .filter((entry) => entry.limit > 0 || entry.count > 0);
   return (
-    <div className="inventory-status">
-      <div className="inventory-status-top">
+    <details className={`inventory-status ${over || heavy ? "warn" : ""}`}>
+      <summary>
+        <strong className="inventory-rank">{rank.name}</strong>
         <span>
-          <small>Prestígio</small>
-          <strong>{sheet.prestige}</strong>
+          Prestígio <b>{sheet.prestige}</b>
         </span>
         <span>
-          <small>Patente</small>
-          <strong>{rank.name}</strong>
-        </span>
-        <span>
-          <small>Crédito</small>
-          <strong>{creditLimit(sheet)}</strong>
+          Crédito <b>{creditLimit(sheet)}</b>
         </span>
         <span
-          className={load > capacity ? "over" : ""}
+          className={heavy ? "over" : ""}
           title="5 espaços por ponto de Força (2 com Força 0), mais bônus"
         >
-          <small>
-            <Backpack size={11} /> Carga
-          </small>
-          <strong>
-            {load} / {capacity}
-          </strong>
+          <Backpack size={11} aria-hidden="true" /> Carga{" "}
+          <b>
+            {load}/{capacity}
+          </b>
         </span>
-      </div>
+        {shownCategories.map((entry) => (
+          <span
+            key={entry.label}
+            className={entry.count > entry.limit ? "over" : ""}
+            title={`Categoria ${entry.label}: ${entry.count} de ${entry.limit} permitidos pela patente`}
+          >
+            Cat. {entry.label}{" "}
+            <b>
+              {entry.count}/{entry.limit}
+            </b>
+          </span>
+        ))}
+        <ChevronDown size={14} className="inventory-toggle" aria-label="Ver limites" />
+      </summary>
       <table className="category-table">
         <thead>
           <tr>
@@ -84,14 +95,14 @@ export function InventoryStatus({
           </tr>
         </tbody>
       </table>
-      {(over || load > capacity) && (
+      {(over || heavy) && (
         <p className="inventory-warning">
-          {[over ? "Itens acima do limite da patente" : "", load > capacity ? "Sobrecarregado" : ""]
+          {[over ? "Itens acima do limite da patente" : "", heavy ? "Sobrecarregado" : ""]
             .filter(Boolean)
             .join(" · ")}
         </p>
       )}
-    </div>
+    </details>
   );
 }
 

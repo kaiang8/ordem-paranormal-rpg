@@ -3651,41 +3651,59 @@ h1,
 .inventory-status {
   border: 1px solid var(--border);
   background: color-mix(in oklch, var(--card) 70%, transparent);
-  padding: 10px 12px;
   margin-bottom: 14px;
 }
-.inventory-status-top {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.inventory-status-top > span {
+.inventory-status > summary {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
-.inventory-status-top small {
+.inventory-status > summary::-webkit-details-marker {
+  display: none;
+}
+.inventory-status > summary b {
+  margin-left: 2px;
+  font-weight: 600;
+  color: var(--foreground);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.inventory-status > summary > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted-foreground);
-}
-.inventory-status-top strong {
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  font-variant-numeric: lining-nums tabular-nums;
 }
-.inventory-status-top .over strong {
+.inventory-status > summary .over,
+.inventory-status > summary .over b {
   color: var(--destructive);
+}
+.inventory-rank {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.inventory-toggle {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.inventory-status[open] .inventory-toggle {
+  transform: rotate(180deg);
+}
+.inventory-status[open] > .category-table,
+.inventory-status[open] > .inventory-warning {
+  margin: 0 12px 10px;
+  width: calc(100% - 24px);
+}
+.inventory-status.warn:not([open]) > .inventory-warning {
+  display: none;
 }
 .category-table {
   width: 100%;
@@ -5184,5 +5202,74 @@ h1,
   /* No computador o seletor "Dados animados?" já está no topo do site. */
   .panel-dice-toggle {
     display: none;
+  }
+}
+
+/* ---------- Celular: uma parte da ficha por vez ---------- */
+.mobile-sheet-nav {
+  display: none;
+}
+@media (max-width: 760px) {
+  .mobile-sheet-nav {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    gap: 2px;
+    margin: 18px -4.5% 16px;
+    padding: 0 4.5%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+  }
+  .mobile-sheet-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .mobile-sheet-nav button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 5px;
+    height: 44px;
+    padding: 0 10px;
+    border-bottom: 2px solid transparent;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .mobile-sheet-nav button.active {
+    color: var(--primary);
+    border-bottom-color: var(--primary);
+  }
+  /* Status: HUD, atributos e recursos. */
+  .sheet-page[data-mobile-view="status"] .skills-panel,
+  .sheet-page[data-mobile-view="status"] .content-panel > :not(.roll-section) {
+    display: none;
+  }
+  /* Perícias. */
+  .sheet-page[data-mobile-view="pericias"] .equipment-hud,
+  .sheet-page[data-mobile-view="pericias"] .attribute-panel,
+  .sheet-page[data-mobile-view="pericias"] .content-panel > :not(.roll-section) {
+    display: none;
+  }
+  .sheet-page[data-mobile-view="pericias"] .skills-panel {
+    border-top: 0;
+    padding-top: 0;
+  }
+  /* Abas (Combate, Poderes...): a barra de cima já faz o papel das abas. */
+  .sheet-page[data-mobile-view="ficha"] .equipment-hud,
+  .sheet-page[data-mobile-view="ficha"] .attribute-panel,
+  .sheet-page[data-mobile-view="ficha"] .skills-panel,
+  .sheet-page[data-mobile-view="ficha"] .content-panel > .sheet-tabs {
+    display: none;
+  }
+  .sheet-page[data-mobile-view] .content-panel {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .sheet-page[data-mobile-view] .equipment-hud {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
   }
 }

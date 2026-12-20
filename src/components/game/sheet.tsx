@@ -11,6 +11,7 @@ import {
   Minus,
   Dices,
   Heart,
+  ListChecks,
   Brain,
   Zap,
   Shield,
@@ -212,6 +213,16 @@ function CharacterSheet({
 }) {
   const [ch, setCh] = useState(initial);
   const [tab, setTab] = useState<Item["kind"] | "descricao">("combate");
+  /** No celular a ficha mostra uma parte por vez: status, perícias ou a aba escolhida. */
+  const [mobileView, setMobileView] = useState<"status" | "pericias" | "ficha">("status");
+  const mobileNav = useRef<HTMLElement>(null);
+  function showMobile(view: "status" | "pericias" | "ficha", nextTab?: Item["kind"] | "descricao") {
+    setMobileView(view);
+    if (nextTab) setTab(nextTab);
+    const nav = mobileNav.current;
+    // Volta para o começo da parte escolhida se a pessoa já tinha rolado para baixo.
+    if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: "start" });
+  }
   const [edit, setEdit] = useState(false);
   const [item, setItem] = useState<Item | null>(null);
   const [skillSearch, setSkillSearch] = useState("");
@@ -1004,7 +1015,7 @@ function CharacterSheet({
     if (Object.keys(patch).length) patchSheet(patch);
   }, [editable, lifeNow, sanityNow, s.dying, s.maddening]);
   return (
-    <main className="sheet-page">
+    <main className="sheet-page" data-mobile-view={mobileView}>
       <div className="sheet-breadcrumb">
         <Button variant="ghost" size="sm" onClick={goBack}>
           <ArrowLeft />
@@ -1161,6 +1172,38 @@ function CharacterSheet({
           Editar ficha
         </Button>
       </section>
+      <nav className="mobile-sheet-nav" aria-label="Partes da ficha" ref={mobileNav}>
+        <button
+          type="button"
+          className={mobileView === "status" ? "active" : ""}
+          aria-current={mobileView === "status" ? "page" : undefined}
+          onClick={() => showMobile("status")}
+        >
+          <Heart size={13} />
+          Status
+        </button>
+        <button
+          type="button"
+          className={mobileView === "pericias" ? "active" : ""}
+          aria-current={mobileView === "pericias" ? "page" : undefined}
+          onClick={() => showMobile("pericias")}
+        >
+          <ListChecks size={13} />
+          Perícias
+        </button>
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            type="button"
+            key={id}
+            className={mobileView === "ficha" && tab === id ? "active" : ""}
+            aria-current={mobileView === "ficha" && tab === id ? "page" : undefined}
+            onClick={() => showMobile("ficha", id)}
+          >
+            <Icon size={13} />
+            {label}
+          </button>
+        ))}
+      </nav>
       <section className="equipment-hud" aria-labelledby="equipment-title">
         <div className="section-label">
           <h2 id="equipment-title">Equipamentos em uso</h2>
