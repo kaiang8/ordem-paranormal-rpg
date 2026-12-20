@@ -946,64 +946,75 @@ progress::-moz-progress-bar {
 .equipment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 10px;
+  align-items: start;
+  gap: 8px;
 }
 .equipment-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
   min-width: 0;
-  padding: 14px;
+  padding: 8px 8px 8px 10px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--card);
 }
-.equipment-card-heading {
+.equipment-main {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
 }
-.equipment-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
+.equipment-main h3 {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.equipment-main:hover h3 {
   color: var(--primary);
-}
-.equipment-card-heading h3 {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.equipment-card-heading > div > span {
-  color: var(--muted-foreground);
-  font-size: 7px;
-  letter-spacing: 0.1em;
-}
-.equipment-card-heading button {
-  height: 28px;
-  padding-inline: 7px;
-  color: var(--muted-foreground);
-  font-size: 8px;
 }
 .equipment-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px 15px;
-  margin-top: 13px;
+  gap: 2px 10px;
   color: var(--muted-foreground);
-  font-size: 9px;
+  font-size: 11px;
 }
 .equipment-stats strong {
-  margin-left: 4px;
   color: var(--effort);
   font-weight: 500;
 }
-.equipment-card > p {
-  margin-top: 10px;
+.equipment-actions {
+  display: flex;
+  align-items: center;
+}
+.equipment-actions button {
+  width: 30px;
+  height: 30px;
   color: var(--muted-foreground);
-  font-size: 10px;
+}
+.equipment-actions button:hover {
+  color: var(--foreground);
+}
+.equipment-details {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  padding: 8px 2px 2px;
+  border-top: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+.equipment-details p {
+  margin: 0;
+}
+.equipment-details strong {
+  color: var(--foreground);
+  font-weight: 500;
 }
 .sheet-layout {
   display: grid;
@@ -4566,30 +4577,27 @@ h1,
 /* HUD do turno: PE por turno e efeitos ativos */
 .turn-panel {
   display: grid;
-  gap: 8px;
-  margin: 10px 0 12px;
-  padding: 10px;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.turn-panel.busy {
+  padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
 }
 .turn-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-}
-.turn-head > span {
-  display: grid;
-  line-height: 1.1;
-}
-.turn-head small {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
+  gap: 6px 16px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 .turn-head strong {
-  font-size: 16px;
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--foreground);
 }
 .turn-head > span.over strong,
 .turn-warning {
@@ -4597,6 +4605,8 @@ h1,
 }
 .turn-head button {
   margin-left: auto;
+  height: 28px;
+  color: var(--muted-foreground);
 }
 .turn-warning {
   font-size: 12px;
@@ -5168,4 +5178,11 @@ h1,
 .bio-add button:hover {
   border-color: var(--primary);
   color: var(--primary);
+}
+
+@media (min-width: 1101px) {
+  /* No computador o seletor "Dados animados?" já está no topo do site. */
+  .panel-dice-toggle {
+    display: none;
+  }
 }

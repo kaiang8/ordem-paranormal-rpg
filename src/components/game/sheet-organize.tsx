@@ -30,7 +30,10 @@ import {
 import { classCatalog } from "@/lib/catalog/classes";
 import { Choice, Field } from "./fields";
 
-/** Botões de filtro em linha (sub-abas). */
+/**
+ * Botões de filtro em linha (sub-abas). Com contagem, as opções vazias somem e a linha
+ * inteira some quando não há o que filtrar (menos de duas categorias com itens).
+ */
 export function FilterChips<T extends string | number>({
   label,
   value,
@@ -44,9 +47,18 @@ export function FilterChips<T extends string | number>({
   onChange: (value: T) => void;
   className?: string;
 }) {
+  const [all, ...rest] = options;
+  const counted = rest.some((option) => option.count !== undefined);
+  const filled = rest.filter((option) => (option.count ?? 1) > 0);
+  if (counted && filled.length < 2 && value === all?.value) return null;
+  const shown = counted
+    ? options.filter(
+        (option, index) => index === 0 || (option.count ?? 1) > 0 || option.value === value,
+      )
+    : options;
   return (
     <div className={`filter-chips ${className}`} role="tablist" aria-label={label}>
-      {options.map((option) => (
+      {shown.map((option) => (
         <button
           key={String(option.value)}
           type="button"
@@ -117,22 +129,26 @@ export function TurnPanel({
     onPatch({ activeEffects: sheet.activeEffects.filter((effect) => effect.id !== id) });
   const hasTemp = temp.life + temp.sanity + temp.effort > 0;
   return (
-    <div className="turn-panel">
+    <div className={`turn-panel ${sustained.length || temporary.length || hasTemp ? "busy" : ""}`}>
       <div className="turn-head">
         <span className={over ? "over" : ""} title="PE gastos neste turno / limite de PE por turno">
-          <small>PE NESTE TURNO</small>
+          PE no turno{" "}
           <strong>
-            {sheet.turnSpent} / {limit}
+            {sheet.turnSpent}/{limit}
           </strong>
         </span>
         {upkeep > 0 && (
           <span title="Cobrado no início de cada turno pelos efeitos sustentados">
-            <small>MANUTENÇÃO</small>
-            <strong>{upkeep} PE</strong>
+            Manutenção <strong>{upkeep} PE</strong>
           </span>
         )}
         {editable && (
-          <Button size="sm" variant="outline" onClick={newTurn}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={newTurn}
+            title="Zera os PE do turno e cobra a manutenção"
+          >
             <RotateCw /> Novo turno{upkeep ? ` (–${upkeep} PE)` : ""}
           </Button>
         )}

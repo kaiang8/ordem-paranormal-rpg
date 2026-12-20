@@ -223,6 +223,7 @@ function CharacterSheet({
   const [exampleRolls, setExampleRolls] = useState<GameRoll[]>([]);
   const [exampleUses, setExampleUses] = useState<ItemUse[]>([]);
   const [usingItem, setUsingItem] = useState<string | null>(null);
+  const [hudOpen, setHudOpen] = useState<string | null>(null);
   const [invSection, setInvSection] = useState<"todos" | ItemSection>("todos");
   const [ritualCircle, setRitualCircle] = useState(0);
   const [ritualElement, setRitualElement] = useState("");
@@ -1174,9 +1175,12 @@ function CharacterSheet({
           </p>
         ) : (
           <div className="equipment-grid">
-            {equippedItems.map((entry) => (
-              <article className="equipment-card" key={entry.id}>
-                <div className="equipment-card-heading">
+            {equippedItems.map((entry) => {
+              const e = effectiveItem(entry);
+              const open = hudOpen === entry.id;
+              const weapon = entry.kind === "combate";
+              return (
+                <article className={`equipment-card ${open ? "open" : ""}`} key={entry.id}>
                   <span className="equipment-icon">
                     {entry.image && itemImages[entry.image] ? (
                       <img
@@ -1184,60 +1188,87 @@ function CharacterSheet({
                         alt=""
                         className={isCutout(entry.image) ? "cutout" : ""}
                       />
-                    ) : entry.kind === "combate" ? (
+                    ) : weapon ? (
                       <Swords size={17} />
                     ) : (
                       <ShieldCheck size={17} />
                     )}
                   </span>
-                  <div>
-                    <h3>{entry.name}</h3>
-                    <span>{entry.kind === "combate" ? "ARMA / COMBATE" : "EQUIPAMENTO"}</span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!editable}
-                    onClick={() => toggleEquipment(entry.id)}
+                  <button
+                    type="button"
+                    className="equipment-main"
+                    aria-expanded={open}
+                    title={open ? "Esconder detalhes" : "Ver detalhes"}
+                    onClick={() => setHudOpen(open ? null : entry.id)}
                   >
-                    Desequipar
-                  </Button>
-                </div>
-                <div className="equipment-stats">
-                  {entry.expression && (
-                    <span>
-                      Dano <strong>{damageSummary(entry)}</strong>
+                    <h3>{entry.name}</h3>
+                    <span className="equipment-stats">
+                      {entry.expression && <strong>{damageSummary(entry)}</strong>}
+                      {weapon && entry.expression && <span>{criticalText(e)}</span>}
+                      {!weapon && entry.critical && <span>Crítico {entry.critical}</span>}
+                      {e.defenseBonus !== 0 && (
+                        <strong>
+                          Defesa {e.defenseBonus > 0 ? "+" : ""}
+                          {e.defenseBonus}
+                        </strong>
+                      )}
+                      {Object.entries(entry.resistances).map(([type, value]) => (
+                        <span key={type}>
+                          RD {type} {value}
+                        </span>
+                      ))}
                     </span>
+                  </button>
+                  <div className="equipment-actions">
+                    {weapon && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title={`Atacar com ${entry.name}`}
+                        aria-label={`Atacar com ${entry.name}`}
+                        disabled={rolling}
+                        onClick={() => void attack(entry)}
+                      >
+                        <Swords />
+                      </Button>
+                    )}
+                    {weapon && entry.expression && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title={`Rolar dano de ${entry.name}`}
+                        aria-label={`Rolar dano de ${entry.name} pelo HUD`}
+                        disabled={rolling}
+                        onClick={() => void rollDamage(entry)}
+                      >
+                        <Dices />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title={`Desequipar ${entry.name}`}
+                      aria-label={`Desequipar ${entry.name}`}
+                      disabled={!editable}
+                      onClick={() => toggleEquipment(entry.id)}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  {open && (
+                    <div className="equipment-details">
+                      {entry.modifications.length > 0 && (
+                        <p>
+                          <strong>Melhorias:</strong>{" "}
+                          {entry.modifications.map((mod) => mod.name).join(", ")}
+                        </p>
+                      )}
+                      <p>{entry.description || "Sem descrição."}</p>
+                    </div>
                   )}
-                  {entry.kind === "combate" && entry.expression ? (
-                    <span>
-                      Crítico <strong>{criticalText(effectiveItem(entry))}</strong>
-                    </span>
-                  ) : (
-                    entry.critical && (
-                      <span>
-                        Crítico <strong>{entry.critical}</strong>
-                      </span>
-                    )
-                  )}
-                  {Object.entries(entry.resistances).map(([type, value]) => (
-                    <span key={type}>
-                      RD {type} <strong>{value}</strong>
-                    </span>
-                  ))}
-                  {effectiveItem(entry).defenseBonus !== 0 && (
-                    <span>
-                      Defesa{" "}
-                      <strong>
-                        {effectiveItem(entry).defenseBonus > 0 ? "+" : ""}
-                        {effectiveItem(entry).defenseBonus}
-                      </strong>
-                    </span>
-                  )}
-                </div>
-                {entry.description && <p>{entry.description}</p>}
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
@@ -1732,6 +1763,9 @@ function CharacterSheet({
                 options={elementOptions.map((value) => ({
                   value,
                   label: value || "Todos",
+                  count: value
+                    ? tabItems.filter((entry) => entry.element.includes(value)).length
+                    : tabItems.length,
                 }))}
               />
             </div>
@@ -1774,9 +1808,11 @@ function CharacterSheet({
             <div className="sheet-items">
               {orderedItems.map((i, index, list) => (
                 <Fragment key={i.id}>
-                  {tab === "rituais" && (index === 0 || list[index - 1]?.circle !== i.circle) && (
-                    <h3 className="item-group">{i.circle}º círculo</h3>
-                  )}
+                  {tab === "rituais" &&
+                    new Set(list.map((entry) => entry.circle)).size > 1 &&
+                    (index === 0 || list[index - 1]?.circle !== i.circle) && (
+                      <h3 className="item-group">{i.circle}º círculo</h3>
+                    )}
                   <article className="sheet-item">
                     <div className="item-header">
                       <Button
@@ -2190,7 +2226,9 @@ function CharacterSheet({
                 {rolling ? <LoaderCircle className="animate-spin" /> : <Dices />}Rolar
               </Button>
             </div>
-            <DiceToggle />
+            <div className="panel-dice-toggle">
+              <DiceToggle />
+            </div>
             {editable && (
               <Choice
                 label="Visibilidade da próxima rolagem"
